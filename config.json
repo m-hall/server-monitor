@@ -1,0 +1,31 @@
+{
+  "server": {
+    "host": "0.0.0.0",
+    "port": 8443,
+    "sessionHours": 12
+  },
+  "apps": [
+    {
+      "id": "plex",
+      "name": "Plex Media Server",
+      "description": "Example: GUI app checked by process name, launched with `open`",
+      "check": { "type": "process", "name": "Plex Media Server" },
+      "start": "open -a 'Plex Media Server'"
+    },
+    {
+      "id": "web-app",
+      "name": "My web app",
+      "description": "Example: checked by HTTP, started with a shell command",
+      "check": { "type": "http", "url": "http://127.0.0.1:3000/health" },
+      "start": "cd ~/projects/my-web-app && nohup npm start",
+      "startGraceSeconds": 45
+    },
+    {
+      "id": "postgres",
+      "name": "PostgreSQL",
+      "description": "Example: checked by TCP port, started via Homebrew",
+      "check": { "type": "port", "port": 5432 },
+      "start": "brew services start postgresql"
+    }
+  ]
+}

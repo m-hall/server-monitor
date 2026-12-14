@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Server Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main id="login" hidden>
+    <form id="login-form" class="card login">
+      <h1>Server Monitor</h1>
+      <label>Username <input name="username" autocomplete="username" required autofocus></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-error" class="error" role="alert"></p>
+      <button type="submit" class="primary">Sign in</button>
+    </form>
+  </main>
+
+  <main id="dashboard" hidden>
+    <header>
+      <h1>Server Monitor</h1>
+      <div class="meta">
+        <span id="updated"></span>
+        <button id="logout" type="button">Sign out</button>
+      </div>
+    </header>
+    <p id="banner" class="error" role="alert" hidden></p>
+    <ul id="apps" class="apps"></ul>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>

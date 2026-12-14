@@ -1,0 +1,4 @@
+node_modules/
+# login hash, TLS private key and app logs
+data/
+.DS_Store
