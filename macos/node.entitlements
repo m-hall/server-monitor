@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Node's JavaScript engine (V8) generates machine code at runtime. Under the hardened runtime, which notarization
+       requires, that is only allowed with these two exceptions. -->
+  <key>com.apple.security.cs.allow-jit</key><true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+  <!-- Deliberately NOT included, although the official Node build ships with it: com.apple.security.get-task-allow.
+       It lets a debugger attach, and Apple's notary service rejects binaries that have it. -->
+</dict>
+</plist>

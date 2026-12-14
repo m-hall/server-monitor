@@ -3,6 +3,9 @@ name: Release
 # Manual only: Actions tab -> Release -> Run workflow. Builds the macOS app from main, wraps it in a DMG, and
 # publishes a GitHub release tagged v<version> (the version in package.json). It does not run the tests; the
 # "Tests" workflow does that on every push to main, so check it's green for the commit you're releasing.
+#
+# With the five signing secrets set (see README, "Signing and notarization") the app and the DMG are signed with a
+# Developer ID certificate and notarized by Apple, so they open on any Mac without a warning.
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +21,10 @@ on:
         description: "Mark the release as a pre-release."
         type: boolean
         default: false
+      require_notarization:
+        description: "Fail if the signing secrets are missing, instead of building an unsigned DMG that macOS will block."
+        type: boolean
+        default: true
 
 # Never two releases at once, and never cancel one half way through.
 concurrency:
@@ -32,7 +39,7 @@ jobs:
     name: Build and release
     # Apple silicon. The app embeds this runner's Node, so the DMG is arm64 only.
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 60 # two notarizations (the app, then the DMG), each usually a few minutes, at most 30
     permissions:
       contents: write # create the tag and the release
     env:
@@ -84,8 +91,107 @@ jobs:
             exit 1
           fi
 
-      - name: Build the app and the DMG
+      # All five secrets -> a signed and notarized build. None -> an ad-hoc one (only if you untick
+      # "require_notarization"). Some but not all is always a mistake, so say which are missing. The `!= ''` tests
+      # only ask whether a secret exists; the values are never put in an environment variable here.
+      - name: Check the signing credentials
+        id: signing
+        env:
+          REQUIRE: ${{ inputs.require_notarization }}
+          HAVE_MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 != '' }}
+          HAVE_MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' }}
+          HAVE_NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY != '' }}
+          HAVE_NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID != '' }}
+          HAVE_NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID != '' }}
+        run: |
+          missing=""
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD NOTARY_API_KEY NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            have="HAVE_${name}"
+            [ "${!have}" = "true" ] || missing="${missing} ${name}"
+          done
+          if [ -z "$missing" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "All signing secrets are present: the build will be signed and notarized."
+            exit 0
+          fi
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          if [ "$REQUIRE" = "true" ]; then
+            echo "::error title=Can't notarize this build::These repository secrets are missing:${missing}. Add them (README: Signing and notarization), or run again with 'require_notarization' unticked to build an unsigned DMG."
+            exit 1
+          fi
+          echo "::warning title=This build will NOT be notarized::Missing secrets:${missing}. Building an ad-hoc signed DMG that macOS blocks on first open."
+
+      # A throwaway keychain just for this run, deleted at the end. The certificate and its password are only ever in
+      # the environment of this one step.
+      - name: Import the signing certificate
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_password="$(openssl rand -hex 24)"
+          echo "::add-mask::${keychain_password}"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          # lets codesign use the key without a password prompt, which nobody is here to answer
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain" > /dev/null
+          # codesign builds the certificate chain from the keychains in the search list
+          existing=()
+          while IFS= read -r line; do
+            line="${line#"${line%%[![:space:]]*}"}"   # trim leading spaces
+            line="${line%\"}"; line="${line#\"}"        # strip the quotes security puts around each path
+            [ -n "$line" ] && existing+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$keychain" "${existing[@]}"
+          # (|| true: under pipefail a grep with no match would end the step before the message below is printed)
+          identity="$(security find-identity -v -p codesigning "$keychain" | grep 'Developer ID Application' | head -1 | awk '{print $2}')" || true
+          if [ -z "$identity" ]; then
+            echo "::error title=Wrong kind of certificate::The certificate in MACOS_CERTIFICATE_P12 isn't a valid 'Developer ID Application' certificate. Notarization needs that exact type, with its private key, exported as .p12."
+            exit 1
+          fi
+          {
+            echo "CODESIGN_IDENTITY=${identity}"
+            echo "CODESIGN_KEYCHAIN=${keychain}"
+          } >> "$GITHUB_ENV"
+          echo "Signing as: $(security find-identity -v -p codesigning "$keychain" | grep "$identity" | sed -E 's/.*"(.*)".*/\1/')"
+
+      - name: Save the notary API key
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          NOTARY_API_KEY: ${{ secrets.NOTARY_API_KEY }}
+        run: |
+          umask 077
+          printf '%s' "$NOTARY_API_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "NOTARY_KEY_PATH=${RUNNER_TEMP}/notary.p8" >> "$GITHUB_ENV"
+
+      # With CODESIGN_IDENTITY set (by the import step) this signs with the hardened runtime; without it, ad hoc.
+      - name: Build the app
+        run: macos/build.sh
+
+      # Notarize the app first and staple the ticket to it, so it still passes Gatekeeper offline once copied out
+      # of the DMG. The disk image is notarized separately below.
+      - name: Notarize the app
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: macos/notarize.sh "dist/Server Monitor.app"
+
+      - name: Make the DMG
         run: macos/make-dmg.sh
+
+      - name: Notarize the DMG
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+          DMG: ${{ steps.meta.outputs.dmg }}
+        run: macos/notarize.sh "dist/${DMG}"
 
       # archive: false uploads the file itself instead of wrapping it in a zip. (Zipped, the artifact had to be named
       # after the DMG, and unzipping it produced a *folder* called Server-Monitor-x.y.z-arm64.dmg with the real DMG
@@ -112,6 +218,7 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
           VERSION: ${{ steps.meta.outputs.version }}
           DMG: ${{ steps.meta.outputs.dmg }}
+          NOTARIZED: ${{ steps.signing.outputs.enabled }}
         run: |
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           ## Install
@@ -122,15 +229,26 @@ jobs:
 
           Requires an Apple silicon Mac running macOS 13 or later.
 
+          NOTES
+          if [ "$NOTARIZED" = "true" ]; then
+          cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
+          Signed with a Developer ID certificate and notarized by Apple, so it opens without a Gatekeeper warning.
+
+          NOTES
+          else
+          cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
           ### If macOS says the app "can't be opened"
 
           This build isn't notarized by Apple, so Gatekeeper blocks it the first time when it was downloaded in a browser.
           Either open **System Settings → Privacy & Security** and press **Open Anyway**, or run:
 
-          \`\`\`sh
+          ```sh
           xattr -dr com.apple.quarantine "/Applications/Server Monitor.app"
-          \`\`\`
+          ```
 
+          NOTES
+          fi
+          cat >> "$RUNNER_TEMP/notes.md" <<NOTES
           ### Verify the download
 
           \`\`\`sh
@@ -154,10 +272,16 @@ jobs:
         env:
           TAG: ${{ steps.meta.outputs.tag }}
           DMG: ${{ steps.meta.outputs.dmg }}
+          NOTARIZED: ${{ steps.signing.outputs.enabled }}
         run: |
           {
             echo "### Server Monitor ${TAG}"
             echo ""
+            if [ "$NOTARIZED" = "true" ]; then
+              echo "- Signed with Developer ID and **notarized** by Apple"
+            else
+              echo "- :warning: **Not notarized**: ad-hoc signed, so macOS blocks it on first open"
+            fi
             echo "- DMG: \`${DMG}\`"
             echo "- SHA-256: \`$(cut -d' ' -f1 "dist/${DMG}.sha256")\`"
             if [ "$CREATE_RELEASE" = "true" ]; then
@@ -166,3 +290,10 @@ jobs:
               echo "- Dry run: no release was created. The DMG and its checksum are attached to this run as artifacts."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The runner is thrown away after the job anyway; this makes sure nothing outlives the build step either.
+      - name: Remove the signing keys from the runner
+        if: always() && steps.signing.outputs.enabled == 'true'
+        run: |
+          [ -z "${CODESIGN_KEYCHAIN:-}" ] || security delete-keychain "$CODESIGN_KEYCHAIN" || true
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"

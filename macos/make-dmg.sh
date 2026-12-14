@@ -32,6 +32,13 @@ ln -s /Applications "$STAGE/Applications"
 rm -f "$DMG" "$DMG.sha256"
 hdiutil create -volname "Server Monitor" -srcfolder "$STAGE" -fs HFS+ -format UDZO -imagekey zlib-level=9 -ov "$DMG" >/dev/null
 
+# A Developer ID build gets a signed disk image too (notarization wants the container signed as well).
+if [ "${CODESIGN_IDENTITY:--}" != "-" ]; then
+  KEYCHAIN="${CODESIGN_KEYCHAIN:-}"
+  codesign --force --sign "$CODESIGN_IDENTITY" ${KEYCHAIN:+--keychain} ${KEYCHAIN:+"$KEYCHAIN"} --timestamp "$DMG"
+  codesign --verify --strict "$DMG"
+fi
+
 # --- verify what we built ---
 hdiutil verify "$DMG" >/dev/null
 hdiutil attach "$DMG" -readonly -nobrowse -noautoopen -mountpoint "$MOUNT" >/dev/null
@@ -41,6 +48,7 @@ codesign --verify --strict "$MOUNT/Server Monitor.app" || { echo "The app's sign
 [ "$(plutil -extract CFBundleShortVersionString raw "$MOUNT/Server Monitor.app/Contents/Info.plist")" = "$VERSION" ]
 hdiutil detach "$MOUNT" -quiet >/dev/null
 
+# (macos/notarize.sh rewrites this after stapling, which changes the file.)
 (cd "$ROOT/dist" && shasum -a 256 "$NAME.dmg" > "$NAME.dmg.sha256")
 echo "Built: $DMG ($(du -h "$DMG" | cut -f1))"
 echo "SHA-256: $(cut -d' ' -f1 "$DMG.sha256")"

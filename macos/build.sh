@@ -59,11 +59,27 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 
-# Ad-hoc signature: enough to run on this Mac and to register as a login item.
-# (Distributing to other Macs would need a Developer ID certificate and notarization.)
-codesign --force --sign - --identifier local.ServerMonitor.node "$APP/Contents/MacOS/node"
-codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+# Signing. By default an ad-hoc signature: enough to run on this Mac and to register as a login item.
+# For something other Macs will open without a warning, set CODESIGN_IDENTITY to a "Developer ID Application"
+# identity (name or SHA-1 hash), and CODESIGN_KEYCHAIN if it isn't in your default keychain. That signs with the
+# hardened runtime and a secure timestamp, which notarization (macos/notarize.sh) requires.
+IDENTITY="${CODESIGN_IDENTITY:--}"
+KEYCHAIN="${CODESIGN_KEYCHAIN:-}"
+if [ "$IDENTITY" = "-" ]; then
+  echo "Signing: ad hoc (set CODESIGN_IDENTITY for a Developer ID signature)"
+  codesign --force --sign - --identifier local.ServerMonitor.node "$APP/Contents/MacOS/node"
+  codesign --force --sign - "$APP"
+else
+  echo "Signing: $IDENTITY, hardened runtime"
+  # Inside out: the helper first (it needs the JIT entitlements), then the app that contains it.
+  # ${KEYCHAIN:+...} adds the option only when a keychain was given.
+  codesign --force --sign "$IDENTITY" ${KEYCHAIN:+--keychain} ${KEYCHAIN:+"$KEYCHAIN"} \
+    --options runtime --timestamp --entitlements "$HERE/node.entitlements" \
+    --identifier local.ServerMonitor.node "$APP/Contents/MacOS/node"
+  codesign --force --sign "$IDENTITY" ${KEYCHAIN:+--keychain} ${KEYCHAIN:+"$KEYCHAIN"} \
+    --options runtime --timestamp "$APP"
+fi
+codesign --verify --strict --deep "$APP"
 
 echo "Built: $APP ($(du -sh "$APP" | cut -f1))"
 

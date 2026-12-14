@@ -72,9 +72,9 @@ Notes:
 
 - Only one copy can listen on a port. If you previously ran it with `npm start` or the launchd agent
   (`bin/install-launchd.sh uninstall`), stop that first.
-- The app is signed ad hoc, which is enough to run and to be a login item on the Mac that built it. To use it on
-  another Mac, build it there (needs Xcode or the Command Line Tools) rather than copying it, or you'll hit
-  Gatekeeper. Public distribution would need a Developer ID certificate and notarization.
+- A local build is signed ad hoc, which is enough to run and to be a login item on the Mac that built it. For another
+  Mac, use a release DMG, which GitHub can sign and notarize (see "Signing and notarization" below), or build it
+  there (needs Xcode or the Command Line Tools) rather than copying it, or you'll hit Gatekeeper.
 - macOS may ask once to allow incoming network connections (the dashboard listens for your other devices) and
   local network access (for checks against devices on your LAN). Allow both.
 - The app icon, the browser favicon (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu
@@ -107,15 +107,59 @@ stops straight away if that tag already exists or the run isn't on `main`. The o
   published.
 - **Draft**: create the release unpublished so you can look it over first.
 - **Pre-release**: mark it as one.
+- **require_notarization** (on by default): fail straight away if the signing secrets below are missing, instead of
+  quietly building an unsigned DMG that macOS will block. Untick it to build an unsigned one on purpose.
 
 Good to know:
 
 - The DMG is **Apple silicon only** (it embeds the runner's arm64 Node) and needs macOS 13 or later.
-- It is **not notarized** (that needs a paid Apple Developer account), so a copy downloaded in a browser is blocked by
-  Gatekeeper the first time: use System Settings → Privacy & Security → **Open Anyway**, or
-  `xattr -dr com.apple.quarantine "/Applications/Server Monitor.app"`. The release notes say so too.
-- macOS runners are billed at 10× on private repositories, so a release uses a good chunk of free minutes; use the dry
-  run sparingly.
+- Without the signing secrets the DMG is **not notarized**, so a copy downloaded in a browser is blocked by Gatekeeper
+  the first time: use System Settings → Privacy & Security → **Open Anyway**, or
+  `xattr -dr com.apple.quarantine "/Applications/Server Monitor.app"`. The release notes say so when that's the case,
+  and say it's notarized when it is.
+- macOS runners are billed at 10× on private repositories (Actions is free on public ones).
+
+### Signing and notarization
+
+For a DMG that opens on any Mac with no warning you need a paid Apple Developer Program membership and five GitHub
+repository secrets. With all five, the Release workflow signs the app and the DMG with your **Developer ID
+Application** certificate, has Apple notarize both, and staples the tickets on, so they pass Gatekeeper even offline.
+
+| Secret | What it is |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12` | your Developer ID Application certificate **and its private key**, exported as a `.p12`, base64-encoded |
+| `MACOS_CERTIFICATE_PASSWORD` | the password you chose when exporting the `.p12` |
+| `NOTARY_API_KEY` | the contents of the App Store Connect API key file (`AuthKey_XXXXXXXXXX.p8`) |
+| `NOTARY_KEY_ID` | that key's Key ID |
+| `NOTARY_ISSUER_ID` | the Issuer ID shown on the App Store Connect API page |
+
+1. **Certificate:** in Xcode, Settings → Accounts → your team → Manage Certificates → **+** → **Developer ID
+   Application**. (The "Apple Development" certificate Xcode makes by default can't be used for this.)
+2. **Export it:** Keychain Access → My Certificates → expand *Developer ID Application: …* so the private key is
+   included → right-click → Export → a `.p12` with a password. Then
+   `base64 -i DeveloperID.p12 | gh secret set MACOS_CERTIFICATE_P12`, `gh secret set MACOS_CERTIFICATE_PASSWORD`, and
+   delete the `.p12`.
+3. **API key:** App Store Connect → Users and Access → Integrations → App Store Connect API → **Team Keys** → a key with
+   the Developer role. `gh secret set NOTARY_API_KEY < AuthKey_XXXXXXXXXX.p8`, then set `NOTARY_KEY_ID` and
+   `NOTARY_ISSUER_ID`.
+
+The secrets only exist in the steps that need them, the certificate goes into a throwaway keychain that's deleted
+afterwards, and the workflow only runs when you start it (never for pull requests), so nothing here is exposed to forks.
+
+How it fits together: `macos/build.sh` signs with the hardened runtime when `CODESIGN_IDENTITY` is set (and
+`CODESIGN_KEYCHAIN`, if the certificate isn't in your default keychain); `macos/make-dmg.sh` signs the image;
+`macos/notarize.sh <.app|.dmg>` submits it to Apple, staples the ticket, checks Gatekeeper accepts it and refreshes the
+`.sha256`. You can do the same locally, with `NOTARY_PROFILE` from `xcrun notarytool store-credentials`:
+
+```sh
+export CODESIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE=server-monitor
+macos/build.sh && macos/notarize.sh "dist/Server Monitor.app"
+macos/make-dmg.sh && macos/notarize.sh dist/Server-Monitor-*-arm64.dmg
+```
+
+`macos/node.entitlements` gives the bundled Node the two exceptions its JavaScript engine needs to run under the
+hardened runtime (without them it can't start at all). It deliberately leaves out `get-task-allow`, which the official
+Node build carries and which Apple's notary service rejects.
 
 ## Running without the app
 
