@@ -16,6 +16,6 @@
     "test:macos": "macos/test.sh",
     "app:reset": "macos/reset.sh",
     "app:dmg": "macos/make-dmg.sh",
-    "icons:web": "macos/make-web-icons.sh"
+    "icons": "macos/make-icons.sh"
   }
 }

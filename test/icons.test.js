@@ -6,11 +6,13 @@ const fs = require('node:fs');
 const https = require('node:https');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { ConfigStore } = require('../src/config');
 const { loadTlsCredentials } = require('../src/cert');
 const { createServer } = require('../src/server');
 
 const PUBLIC = path.join(__dirname, '..', 'public');
+const MENUBAR = path.join(__dirname, '..', 'macos', 'Resources');
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const read = (name) => fs.readFileSync(path.join(PUBLIC, name));
 
@@ -43,6 +45,63 @@ test('favicon files are valid and the right size', () => {
     sizes.push(size);
   }
   assert.deepEqual(sizes, [16, 32, 48]);
+});
+
+// pixels of an 8-bit RGBA PNG (the only kind the icon script writes), with the row filters undone
+function decodePng(buf) {
+  const { width, height, colorType } = pngInfo(buf);
+  assert.equal(colorType, 6, 'RGBA');
+  assert.equal(buf[24], 8, '8 bits per channel');
+  assert.equal(buf[28], 0, 'not interlaced');
+  const idat = [];
+  for (let offset = 8; offset < buf.length; ) {
+    const length = buf.readUInt32BE(offset);
+    if (buf.toString('ascii', offset + 4, offset + 8) === 'IDAT') idat.push(buf.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+  const raw = zlib.inflateSync(Buffer.concat(idat));
+  const stride = width * 4;
+  const data = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const a = x >= 4 ? data[y * stride + x - 4] : 0;
+      const b = y > 0 ? data[(y - 1) * stride + x] : 0;
+      const c = x >= 4 && y > 0 ? data[(y - 1) * stride + x - 4] : 0;
+      const paeth = () => {
+        const pa = Math.abs(b - c), pb = Math.abs(a - c), pc = Math.abs(a + b - 2 * c);
+        return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      };
+      const predicted = [0, a, b, (a + b) >> 1, paeth()][filter];
+      assert.notEqual(predicted, undefined, `known PNG filter (${filter})`);
+      data[y * stride + x] = (raw[y * (stride + 1) + 1 + x] + predicted) & 255;
+    }
+  }
+  return { width, height, data };
+}
+
+test('menu bar images are the same line drawing in black and in white, on transparent backgrounds', () => {
+  const sizes = {};
+  for (const scale of ['', '@2x']) {
+    const black = decodePng(fs.readFileSync(path.join(MENUBAR, `menubar-black${scale}.png`)));
+    const white = decodePng(fs.readFileSync(path.join(MENUBAR, `menubar-white${scale}.png`)));
+    assert.deepEqual([white.width, white.height], [black.width, black.height], `${scale || '1x'}: same size`);
+    assert.equal(black.height, scale ? 36 : 18, `${scale || '1x'}: an 18 point tall menu bar icon`);
+    let drawn = 0;
+    let clear = 0;
+    for (let i = 0; i < black.data.length; i += 4) {
+      assert.equal(black.data[i + 3], white.data[i + 3], 'the two colours have exactly the same shape');
+      if (black.data[i + 3] === 0) { clear++; continue; }
+      drawn++;
+      assert.deepEqual([...black.data.subarray(i, i + 3)], [0, 0, 0], 'drawn pixels are pure black');
+      assert.deepEqual([...white.data.subarray(i, i + 3)], [255, 255, 255], 'drawn pixels are pure white');
+    }
+    const pixels = drawn + clear;
+    assert.ok(drawn > pixels * 0.1, `${scale || '1x'}: something is drawn`);
+    assert.ok(clear > pixels * 0.3, `${scale || '1x'}: the background is transparent, not a filled shape`);
+    sizes[scale || '1x'] = [black.width, black.height];
+  }
+  assert.deepEqual(sizes['@2x'], sizes['1x'].map((n) => n * 2), '@2x is exactly twice the 1x');
 });
 
 test('every page links the favicon, and the links point at real files', () => {

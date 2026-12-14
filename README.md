@@ -77,12 +77,14 @@ Notes:
   there (needs Xcode or the Command Line Tools) rather than copying it, or you'll hit Gatekeeper.
 - macOS may ask once to allow incoming network connections (the dashboard listens for your other devices) and
   local network access (for checks against devices on your LAN). Allow both.
-- The app icon, the browser favicon (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu
-  bar's no-status icon are all the same server-rack glyph, drawn by `macos/make-icon.swift`. After changing it, run
-  `npm run icons:web` to regenerate the favicons (they're committed so the site has them however it's run); the app
-  icon is rebuilt with the app. That glyph is Apple's `server.rack` SF Symbol: Apple's terms allow SF Symbols in an
-  app's interface but not in an app icon or logo, so it's fine for your own use, but swap in your own artwork before
-  distributing the app more widely.
+- The app icon, the browser favicon (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu bar
+  icon are all drawn from one picture, `macos/artwork/profile.png`, by `macos/make-icon.swift`. The app icon and
+  favicons use the picture itself (minus the cat in the corner, which is painted over with the background). The menu
+  bar uses a line drawing of the unicorn and rider: `macos/Resources/menubar-black.png` and `menubar-white.png`, each
+  with an `@2x`, on transparent backgrounds. The app shows the black one as a template image, which macOS tints to
+  suit the menu bar, and picks black or white itself when it has to draw a status dot next to it. To use different
+  artwork, replace the picture and run `npm run icons` to regenerate the favicons and menu bar images (they're
+  committed so the site has them however it's run); the app icon is rebuilt with the app.
 - `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
   `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
 
