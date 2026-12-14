@@ -154,6 +154,11 @@ function serviceCard(app) {
   if (app.description) info.append(el('div', 'sub', app.description));
   info.append(el('div', 'sub', app.detail));
   if (app.lastStart && app.lastStart.failed) info.append(el('div', 'sub failed', app.lastStart.message));
+  if (!app.affectsStatus) {
+    const badge = el('span', 'badge', 'dashboard only');
+    badge.title = 'Checked only while this page is open; not counted in the menu bar status';
+    info.querySelector('.name').append(' ', badge);
+  }
 
   const right = el('div');
   right.append(el('div', 'state', app.status));
@@ -343,6 +348,7 @@ function openEditor(app, prefill, hint) {
   f.start.value = src.start || '';
   f.cwd.value = src.cwd || '';
   f.startGraceSeconds.value = src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds;
+  f.affectsStatus.checked = src.affectsStatus !== false;
   syncEditorGroups();
   $('editor').showModal();
   (isNew ? f.name : f.password).focus();
@@ -375,6 +381,7 @@ function appFromForm() {
     start: f.start.value.trim() || undefined,
     cwd: f.cwd.value.trim() || undefined,
     startGraceSeconds: Number(f.startGraceSeconds.value),
+    affectsStatus: f.affectsStatus.checked,
   };
   if (type !== 'process') app.process = matcherFrom(f, 'proc');
   return app;

@@ -20,7 +20,7 @@ function createControlServer({ manager, settings, tls, needsSetup = () => false 
     try {
       const url = new URL(req.url, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/status') {
-        const apps = await manager.status();
+        const apps = await manager.status({ affectingStatus: true }); // the rest are for the dashboard only
         return send(res, 200, {
           version,
           port: settings.port,

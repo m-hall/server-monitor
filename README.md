@@ -39,8 +39,9 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
 
 - The icon shows a dot: **green** all online, **orange** something offline or starting, **red** something
   unresponsive or the server itself is down, **grey** unknown, none when no services are configured.
-- The menu lists each service with its status. Offline ones have **Start**. **Open Dashboard** opens the web UI
-  (services, the process list, force quit and editing live there).
+- The menu lists each service with its status, except ones you've set to dashboard only (see "Which services count
+  toward the menu bar" below). Offline ones have **Start**. **Open Dashboard** opens the web UI (services, the process
+  list, force quit and editing live there).
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
   Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
@@ -209,6 +210,14 @@ from its command line (`open -a` for `.app` bundles). Check that command before 
 unusual arguments it's only a guess.
 
 You'll be asked for your password on every save or delete.
+
+### Which services count toward the menu bar
+
+Every service has a **Counts toward the menu bar status** tick (in the editor, on by default; `affectsStatus` in
+`config.json`). Ticked services are checked in the background by the menu bar app, are listed in its menu, and decide
+the colour of its icon. Untick it for a service you only want to look at occasionally: it is then checked only when the
+dashboard asks, which is while the dashboard is open, and it shows a **dashboard only** badge there. It never appears
+in the menu bar menu or changes the icon, so a service that's often down on purpose doesn't leave it orange.
 
 ## Processes tab
 

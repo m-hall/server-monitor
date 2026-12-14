@@ -9,6 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { normalize, ConfigStore } = require('../src/config');
+const { AppManager } = require('../src/apps');
 const { runCheck } = require('../src/checks');
 const { ProcessTable, ProcessListError, processHealth, parsePs, parseLsof } = require('../src/procs');
 const { hashPassword, verifyPassword, LoginThrottle, SessionStore } = require('../src/auth');
@@ -34,10 +35,13 @@ test('config rejects bad input', () => {
   assert.throws(() => normalize({ apps: [{ ...app, start: 5 }] }), /start/);
   assert.throws(() => normalize({ apps: [{ ...app, startGraceSeconds: -1 }] }), /startGraceSeconds/);
   assert.throws(() => normalize({ server: { killScope: 'everything' }, apps: [] }), /killScope/);
+  assert.throws(() => normalize({ apps: [{ ...app, affectsStatus: 'no' }] }), /affectsStatus/);
   const ok = normalize({ apps: [app] });
   assert.equal(ok.apps[0].start, null);
   assert.equal(ok.server.killScope, 'any');
   assert.equal(ok.server.allowConfigEdit, true);
+  assert.equal(ok.apps[0].affectsStatus, true); // counted unless you say otherwise
+  assert.equal(normalize({ apps: [{ ...app, affectsStatus: false }] }).apps[0].affectsStatus, false);
 });
 
 test('ConfigStore persists edits atomically and rejects invalid ones untouched', () => {
@@ -72,6 +76,50 @@ test('ConfigStore persists edits atomically and rejects invalid ones untouched',
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('affectsStatus is kept in the file only when it is switched off', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
+  try {
+    const store = new ConfigStore(path.join(dir, 'config.json'));
+    const app = { id: 'a', name: 'A', check: { type: 'port', port: 80 } };
+    assert.equal('affectsStatus' in store.upsert('a', app), false);
+    assert.equal('affectsStatus' in store.upsert('a', { ...app, affectsStatus: true }), false);
+    assert.equal(store.upsert('a', { ...app, affectsStatus: false }).affectsStatus, false);
+    assert.equal(new ConfigStore(path.join(dir, 'config.json')).apps[0].affectsStatus, false); // survives a reload
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('apps that do not affect the status are only checked when everything is asked for', async (t) => {
+  let hits = { counted: 0, dashboard: 0 };
+  const server = http.createServer((req, res) => {
+    hits[req.url.slice(1)] += 1;
+    res.end('ok');
+  });
+  const port = await listen(server);
+  t.after(() => server.close());
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({
+    apps: [
+      { id: 'counted', name: 'Counted', check: { type: 'http', url: `http://127.0.0.1:${port}/counted` } },
+      { id: 'dashboard', name: 'Dashboard', affectsStatus: false, check: { type: 'http', url: `http://127.0.0.1:${port}/dashboard` } },
+    ],
+  }));
+  const manager = new AppManager(new ConfigStore(file), { matching: async () => [] }, dir);
+
+  // what the menu bar app asks for, over and over in the background
+  const background = await manager.status({ affectingStatus: true });
+  assert.deepEqual(background.map((a) => [a.id, a.affectsStatus]), [['counted', true]]);
+  assert.deepEqual(hits, { counted: 1, dashboard: 0 }, 'the dashboard-only app was not checked');
+
+  // the dashboard asks for everything straight afterwards: it still gets the full list, not the cached subset
+  const all = await manager.status();
+  assert.deepEqual(all.map((a) => [a.id, a.status, a.affectsStatus]), [['counted', 'online', true], ['dashboard', 'online', false]]);
+  assert.deepEqual(hits, { counted: 1, dashboard: 1 }, 'the app checked a moment ago was reused, not checked again');
 });
 
 test('port check', async () => {

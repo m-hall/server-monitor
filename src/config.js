@@ -76,6 +76,8 @@ function validateApp(app, where, seen) {
   const grace = app.startGraceSeconds === undefined ? DEFAULT_GRACE_SECONDS : app.startGraceSeconds;
   if (!Number.isFinite(grace) || grace < 0 || grace > 3600) fail(`${where}.startGraceSeconds must be 0-3600`);
 
+  if (app.affectsStatus !== undefined && typeof app.affectsStatus !== 'boolean') fail(`${where}.affectsStatus must be true or false`);
+
   const check = validateCheck(app.check, where);
   return {
     id: app.id,
@@ -87,6 +89,9 @@ function validateApp(app, where, seen) {
     start: str(app.start) || null,
     cwd: str(app.cwd) || null,
     startGraceSeconds: grace,
+    // true: checked in the background and counted in the menu bar icon. false: checked only when the dashboard
+    // asks (that is, while it's open), and left out of the menu bar.
+    affectsStatus: app.affectsStatus !== false,
   };
 }
 
@@ -102,6 +107,7 @@ function serializeApp(app) {
   if (app.start) out.start = app.start;
   if (app.cwd) out.cwd = app.cwd;
   if (app.startGraceSeconds !== DEFAULT_GRACE_SECONDS) out.startGraceSeconds = app.startGraceSeconds;
+  if (!app.affectsStatus) out.affectsStatus = false;
   return out;
 }
 

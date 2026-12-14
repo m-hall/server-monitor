@@ -27,7 +27,7 @@ class AppManager {
     this.procs = procs;
     this.logDir = path.join(dataDir, 'logs');
     this.state = new Map(); // id -> { startedAt, lastStart }
-    this.cache = null; // { at, promise }
+    this.cache = new Map(); // id -> { at, promise }; per app, so asking for only some apps never leaves the others missing
   }
 
   get(id) {
@@ -35,13 +35,21 @@ class AppManager {
   }
 
   invalidate() {
-    this.cache = null;
+    this.cache.clear();
   }
 
-  async status() {
-    if (this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.promise;
-    const promise = Promise.all(this.store.apps.map((app) => this.statusOf(app)));
-    this.cache = { at: Date.now(), promise };
+  // Every app's status, or with `{ affectingStatus: true }` only the apps ticked "affects status". The menu bar app
+  // polls in the background and asks for just those, so the others are checked only when the dashboard asks.
+  async status({ affectingStatus = false } = {}) {
+    const apps = this.store.apps.filter((app) => !affectingStatus || app.affectsStatus);
+    return Promise.all(apps.map((app) => this.cachedStatusOf(app)));
+  }
+
+  cachedStatusOf(app) {
+    const hit = this.cache.get(app.id);
+    if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
+    const promise = this.statusOf(app);
+    this.cache.set(app.id, { at: Date.now(), promise });
     return promise;
   }
 
@@ -64,7 +72,7 @@ class AppManager {
     // A process check can't be evaluated without the process list; say so rather than claiming "offline".
     if (procError && app.check.type === 'process') {
       return {
-        id: app.id, name: app.name, description: app.description, status: 'unknown', detail: procError,
+        id: app.id, name: app.name, description: app.description, affectsStatus: app.affectsStatus, status: 'unknown', detail: procError,
         canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
       };
     }
@@ -92,6 +100,7 @@ class AppManager {
       id: app.id,
       name: app.name,
       description: app.description,
+      affectsStatus: app.affectsStatus,
       status,
       detail,
       canStart: Boolean(app.start),

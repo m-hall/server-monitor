@@ -94,6 +94,16 @@ test('control socket reports status and starts services', async (t) => {
   assert.equal(state, 'online');
 });
 
+test('control socket leaves out services that are dashboard only', async (t) => {
+  const { socket } = await launch(t, {
+    apps: [
+      { id: 'shown', name: 'Shown', check: { type: 'port', port: await freePort() } },
+      { id: 'hidden', name: 'Hidden', affectsStatus: false, check: { type: 'port', port: await freePort() } },
+    ],
+  });
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.apps.map((a) => a.id), ['shown']);
+});
+
 test('closing stdin (the app dying) shuts the server down and removes the socket', async (t) => {
   const { child, socket, exited } = await launch(t);
   assert.ok(fs.existsSync(socket));
