@@ -45,8 +45,9 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
   Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
-- **Check for Updates…** asks GitHub for the latest release (drafts and pre-releases are skipped) and compares its
-  tag, `v<version>`, with the version you're running. If there's a newer one you can download its DMG or read the
+- **Check for Updates…** asks GitHub for the latest release (drafts and pre-releases, tagged `-pre-release`, are skipped) and
+  compares its tag, `v<version>`, with the version you're running. A pre-release build you're running is offered the
+  stable release of the same version. If there's a newer one you can download its DMG or read the
   release notes; it doesn't install anything itself. The app also looks quietly when it starts and then every 24
   hours while it stays open: a newer release only adds an **Update Available** item to the top of the menu (no pop-ups,
   and failures are ignored). **About Server Monitor** shows the version and has a button for the same check. The
@@ -101,20 +102,27 @@ and drag **Server Monitor** onto **Applications**. It checks the image after bui
 
 Releases are built by GitHub Actions, only when you ask for one:
 
-1. Raise `version` in `package.json` and commit it to `main`.
-2. Check the **Tests** run for that commit is green (Actions → Tests).
-3. On GitHub: **Actions → Release → Run workflow**, with **Use workflow from: main**.
+1. Check the **Tests** run for the latest commit on `main` is green (Actions → Tests).
+2. On GitHub: **Actions → Release → Run workflow**, with **Use workflow from: main**, and pick **major**, **minor** or
+   **patch**.
 
-It builds the app with the Node version from `.tool-versions`, makes the DMG, and publishes a release tagged
-`v<version>` with the DMG and its checksum attached plus install notes and auto-generated change notes. It **doesn't
-run the tests**: the Tests workflow does, on every push to `main`, so step 2 is how you know the commit is good. It
-stops straight away if that tag already exists or the run isn't on `main`. The options when you run it:
+The workflow works out the version itself: it takes the newest stable release tag (`v1.2.3`) or the `version` in
+`package.json`, whichever is higher, and raises the part you picked (patch 1.1.0 → 1.1.1, minor → 1.2.0, major →
+2.0.0). The number is only applied on the runner, so nothing is committed back to `main` and `package.json` can lag
+behind the releases. It builds the app with the Node version from `.tool-versions`, makes the DMG, and publishes a
+release tagged `v<version>` with the DMG and its checksum attached plus install notes and auto-generated change notes.
+It **doesn't run the tests**: the Tests workflow does, on every push to `main`, so step 1 is how you know the commit is
+good. It stops straight away if the run isn't on `main`. The options when you run it:
 
+- **Release type**: which part of the version to raise: patch (the default), minor or major.
 - **Publish a GitHub release**: untick it for a dry run. The DMG is built and kept with that run (Actions →
   the run → Artifacts, where the DMG and its checksum download as themselves, not inside a zip) but nothing is
   published.
 - **Draft**: create the release unpublished so you can look it over first.
-- **Pre-release**: mark it as one.
+- **Pre-release**: the version gets `-pre-release` on the end (`1.2.0-pre-release`; a second one for the same version
+  is `1.2.0-pre-release.2`, and so on) and GitHub marks it as a pre-release. The app's update check ignores these, so
+  nobody is offered one as an update. The stable release that follows is still worked out from the last *stable*
+  tag, so a pre-release never moves the numbers.
 - **require_notarization** (on by default): fail straight away if the signing secrets below are missing, instead of
   quietly building an unsigned DMG that macOS will block. Untick it to build an unsigned one on purpose.
 

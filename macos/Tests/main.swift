@@ -78,7 +78,12 @@ check(v("v2.0.0") > v("1.99.99"), "a leading v is ignored")
 check(v("1.2") == v("1.2.0"), "missing parts count as zero")
 check(v("1.2.0") < v("1.2.1") && !(v("1.2.1") < v("1.2.0")), "patch releases are ordered")
 check(v("V1.0.0").description == "1.0.0", "versions print without the v")
-for bad in ["", "v", "1.2.3-beta", "1..2", "latest", "1.x", "١.٢"] { check(AppVersion(bad) == nil, "not a version: “\(bad)”") }
+check(v("1.2.0-pre-release") < v("1.2.0") && !(v("1.2.0") < v("1.2.0-pre-release")), "a pre-release is older than its release")
+check(v("1.2.0-pre-release") > v("1.1.9"), "a pre-release is newer than the previous release")
+check(v("1.2.0-pre-release.2") > v("1.2.0-pre-release") && v("1.2.0-pre-release.10") > v("1.2.0-pre-release.9"), "pre-releases of one version are ordered")
+check(v("v1.2.0-pre-release").isPreRelease && !v("1.2.0").isPreRelease, "pre-releases are recognised")
+check(v("1.2.0-pre-release.2").description == "1.2.0-pre-release.2", "a pre-release prints with its suffix")
+for bad in ["", "v", "1.2.3-", "1.2.3-be ta", "1..2", "latest", "1.x", "١.٢"] { check(AppVersion(bad) == nil, "not a version: “\(bad)”") }
 
 // update checks: GitHub's answer
 func releaseJSON(tag: String, page: String = "https://github.com/o/r/releases/tag/v1.1.0", assets: String = "[]") -> Data {
@@ -93,6 +98,15 @@ if case .success(.available(let update)) = Updates.interpret(status: 200, data: 
 if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "1.0.0") {
     check(update.downloadURL == update.releaseNotesURL, "no .dmg attached: download falls back to the release page")
 } else { check(false, "release without assets still counts as an update") }
+// pre-releases and drafts are never offered, even if GitHub were to return one as the latest
+let preJSON = Data(#"{"tag_name":"v1.2.0-pre-release","html_url":"https://github.com/o/r/releases/tag/v1.2.0-pre-release","prerelease":true,"assets":[]}"#.utf8)
+check(Updates.interpret(status: 200, data: preJSON, current: "1.1.0") == .success(.upToDate), "a release flagged as a pre-release is ignored")
+check(Updates.interpret(status: 200, data: releaseJSON(tag: "v1.2.0-pre-release"), current: "1.1.0") == .success(.upToDate), "a pre-release tag is ignored even if not flagged")
+let draftJSON = Data(#"{"tag_name":"v1.2.0","html_url":"https://github.com/o/r/releases/tag/v1.2.0","draft":true,"assets":[]}"#.utf8)
+check(Updates.interpret(status: 200, data: draftJSON, current: "1.1.0") == .success(.upToDate), "a draft is ignored")
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.2.0"), current: "1.2.0-pre-release") {
+    check(update.version == v("1.2.0"), "someone on a pre-release is offered its final release")
+} else { check(false, "someone on a pre-release is offered its final release") }
 check(Updates.interpret(status: 200, data: releaseJSON(tag: "v1.0.0"), current: "1.0.0") == .success(.upToDate), "same version is up to date")
 check(Updates.interpret(status: 200, data: releaseJSON(tag: "v0.9.0"), current: "1.0.0") == .success(.upToDate), "an older release isn't offered as an update")
 check(Updates.interpret(status: 404, data: Data(), current: "1.0.0") == .success(.noReleases), "404 means no releases yet")

@@ -1,14 +1,22 @@
 name: Release
 
 # Manual only: Actions tab -> Release -> Run workflow. Builds the macOS app from main, wraps it in a DMG, and
-# publishes a GitHub release tagged v<version> (the version in package.json). It does not run the tests; the
-# "Tests" workflow does that on every push to main, so check it's green for the commit you're releasing.
+# publishes a GitHub release tagged v<version>. You choose major, minor or patch and the workflow works out the
+# version: it raises the newest stable release tag (or the version in package.json, if that's higher). A pre-release
+# gets "-pre-release" on the end (1.2.0-pre-release, then 1.2.0-pre-release.2, ...) and is flagged as one on GitHub,
+# which keeps it out of the app's update check. It does not run the tests; the "Tests" workflow does that on every
+# push to main, so check it's green for the commit you're releasing.
 #
 # With the five signing secrets set (see README, "Signing and notarization") the app and the DMG are signed with a
 # Developer ID certificate and notarized by Apple, so they open on any Mac without a warning.
 on:
   workflow_dispatch:
     inputs:
+      release_type:
+        description: "Which part of the version to raise: major (2.0.0), minor (1.2.0) or patch (1.1.1)."
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       create_release:
         description: "Publish a GitHub release. Untick for a dry run: the DMG is built and attached to this run only."
         type: boolean
@@ -18,7 +26,7 @@ on:
         type: boolean
         default: false
       prerelease:
-        description: "Mark the release as a pre-release."
+        description: "Make this a pre-release: the version ends in -pre-release and the app's update check ignores it."
         type: boolean
         default: false
       require_notarization:
@@ -47,6 +55,7 @@ jobs:
       CREATE_RELEASE: ${{ inputs.create_release }}
       DRAFT: ${{ inputs.draft }}
       PRERELEASE: ${{ inputs.prerelease }}
+      RELEASE_TYPE: ${{ inputs.release_type }}
     steps:
       - name: Only release from main
         if: github.ref != 'refs/heads/main'
@@ -66,14 +75,43 @@ jobs:
         with:
           node-version-file: .tool-versions
 
+      # The new version is the newest stable release (a v<major>.<minor>.<patch> tag, ignoring pre-releases), or the
+      # version in package.json if that's higher, with the chosen part raised. package.json is only changed on this
+      # runner, so the app is built with the right number; nothing is committed back to main.
       - name: Work out the version
         id: meta
         run: |
-          version="$(node -p "require('./package.json').version")"
-          case "$version" in
+          current="$(node -p "require('./package.json').version")"
+          case "$current" in
             [0-9]*.[0-9]*.[0-9]*) ;;
-            *) echo "::error::package.json has version '$version', which isn't like 1.2.3"; exit 1 ;;
+            *) echo "::error::package.json has version '$current', which isn't like 1.2.3"; exit 1 ;;
           esac
+
+          tags="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/v" --jq '.[].ref | ltrimstr("refs/tags/")')"
+          newest="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sed 's/^v//' | sort -V | tail -1)" || true
+          base="$(printf '%s\n%s\n' "$current" "$newest" | grep . | sort -V | tail -1)"
+
+          IFS=. read -r major minor patch <<< "$base"
+          case "$RELEASE_TYPE" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+            *) echo "::error::release_type must be major, minor or patch, not '${RELEASE_TYPE}'"; exit 1 ;;
+          esac
+          version="${major}.${minor}.${patch}"
+
+          # 1.2.0-pre-release, and 1.2.0-pre-release.2, .3 ... if there's already one for this version
+          if [ "$PRERELEASE" = "true" ]; then
+            existing="$(printf '%s\n' "$tags" | grep -cE "^v${version//./\\.}-pre-release(\\.[0-9]+)?$")" || true
+            if [ "$existing" -eq 0 ]; then
+              version="${version}-pre-release"
+            else
+              version="${version}-pre-release.$((existing + 1))"
+            fi
+          fi
+
+          echo "Raising ${base} (${RELEASE_TYPE}) -> ${version}"
+          npm version "$version" --no-git-tag-version --allow-same-version > /dev/null
           {
             echo "version=$version"
             echo "tag=v$version"
@@ -87,7 +125,7 @@ jobs:
           TAG: ${{ steps.meta.outputs.tag }}
         run: |
           if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
-            echo "::error::The tag ${TAG} already exists. Raise the version in package.json (and commit it to main), then run this again."
+            echo "::error::The tag ${TAG} already exists (a release was made while this was starting?). Run this again."
             exit 1
           fi
 
@@ -230,6 +268,12 @@ jobs:
           Requires an Apple silicon Mac running macOS 13 or later.
 
           NOTES
+          if [ "$PRERELEASE" = "true" ]; then
+          cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
+          **This is a pre-release.** It's for trying out, and the app's update check never offers it.
+
+          NOTES
+          fi
           if [ "$NOTARIZED" = "true" ]; then
           cat >> "$RUNNER_TEMP/notes.md" <<'NOTES'
           Signed with a Developer ID certificate and notarized by Apple, so it opens without a Gatekeeper warning.

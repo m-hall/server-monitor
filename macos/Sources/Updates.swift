@@ -3,20 +3,33 @@ import Foundation
 // Checking GitHub Releases for a newer version. This file is Foundation only, so the unit tests can compile it.
 // What the app does with the answer (the menu item, the alerts) is in AppDelegate.
 
-/// A version like 1.2.3 (a leading "v" is fine), comparable numerically so 1.10.0 is newer than 1.9.0.
+/// A version like 1.2.3 (a leading "v" is fine), comparable numerically so 1.10.0 is newer than 1.9.0. A suffix after a
+/// hyphen, as in 1.2.0-pre-release, makes it a pre-release, which sorts before the same version without one.
 struct AppVersion: Comparable, Equatable, CustomStringConvertible {
     let parts: [Int]
+    /// What follows the hyphen ("pre-release", "pre-release.2"), nil for a normal release.
+    let preRelease: String?
 
     init?(_ text: String) {
         var text = text.trimmingCharacters(in: .whitespaces)
         if text.hasPrefix("v") || text.hasPrefix("V") { text.removeFirst() }
+        var suffix: String?
+        if let hyphen = text.firstIndex(of: "-") {
+            let tail = String(text[text.index(after: hyphen)...])
+            guard !tail.isEmpty, tail.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }) else { return nil }
+            suffix = tail
+            text = String(text[..<hyphen])
+        }
         let pieces = text.split(separator: ".", omittingEmptySubsequences: false)
         let numbers = pieces.compactMap { piece in piece.allSatisfy(\.isASCII) && piece.allSatisfy(\.isNumber) ? Int(piece) : nil }
-        guard !pieces.isEmpty, numbers.count == pieces.count else { return nil } // "1.2.3-beta" and the like aren't versions we compare
+        guard !pieces.isEmpty, numbers.count == pieces.count else { return nil }
         parts = numbers
+        preRelease = suffix
     }
 
-    var description: String { parts.map(String.init).joined(separator: ".") }
+    var isPreRelease: Bool { preRelease != nil }
+
+    var description: String { parts.map(String.init).joined(separator: ".") + (preRelease.map { "-" + $0 } ?? "") }
 
     static func < (a: AppVersion, b: AppVersion) -> Bool {
         let n = max(a.parts.count, b.parts.count)
@@ -24,7 +37,11 @@ struct AppVersion: Comparable, Equatable, CustomStringConvertible {
             let (x, y) = (i < a.parts.count ? a.parts[i] : 0, i < b.parts.count ? b.parts[i] : 0)
             if x != y { return x < y }
         }
-        return false
+        switch (a.preRelease, b.preRelease) {
+        case (nil, _): return false                                          // a release is never older than the same number's pre-release
+        case (_?, nil): return true
+        case (let x?, let y?): return x.compare(y, options: .numeric) == .orderedAscending // pre-release.2 is newer than pre-release
+        }
     }
 
     static func == (a: AppVersion, b: AppVersion) -> Bool { !(a < b) && !(b < a) } // 1.2 == 1.2.0
@@ -40,7 +57,9 @@ struct Release: Decodable, Equatable {
     let tagName: String
     let htmlURL: String
     let assets: [Asset]
-    enum CodingKeys: String, CodingKey { case tagName = "tag_name"; case htmlURL = "html_url"; case assets }
+    let draft: Bool?
+    let prerelease: Bool?
+    enum CodingKeys: String, CodingKey { case tagName = "tag_name"; case htmlURL = "html_url"; case assets, draft, prerelease }
 }
 
 /// A newer release, with where to send the user.
@@ -114,12 +133,15 @@ enum Updates {
     }
 
     static func evaluate(current: String, release: Release) -> Result<UpdateCheck, UpdateError> {
+        // GitHub's "latest" endpoint already leaves these out; this is for if one ever comes back anyway.
+        if release.draft == true || release.prerelease == true { return .success(.upToDate) }
         guard let latest = AppVersion(release.tagName) else {
             return .failure(UpdateError(message: "The newest release is tagged “\(release.tagName)”, which isn't a version number."))
         }
         guard let installed = AppVersion(current) else {
             return .failure(UpdateError(message: "This copy of Server Monitor has an unrecognised version (“\(current)”)."))
         }
+        if latest.isPreRelease { return .success(.upToDate) } // a pre-release is never offered as an update
         guard installed < latest else { return .success(.upToDate) }
         guard let notes = trustedURL(release.htmlURL) else {
             return .failure(UpdateError(message: "The release didn't have a usable link."))
