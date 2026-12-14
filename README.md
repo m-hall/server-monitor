@@ -5,14 +5,53 @@ every running process, and lets you quit (or force quit) stalled ones. Services 
 browser. No npm dependencies; needs Node 20+ and the `openssl` that ships with macOS. `.tool-versions` pins the
 Node version it's developed and tested on (26.8.1); [mise](https://mise.jdx.dev) or asdf will pick it up automatically.
 
-## Setup
+## macOS app (menu bar + login item)
+
+The easiest way to run it. `Server Monitor.app` lives in your menu bar (no Dock icon), runs the server for you,
+and includes its own copy of Node, so nothing else needs installing on the Mac that runs it.
+
+```sh
+npm run app:install       # builds dist/Server Monitor.app and copies it to /Applications
+open -a "Server Monitor"
+```
+
+First launch asks you to create the dashboard login, then offers to open at login. After that:
+
+- The icon shows a dot: **green** all online, **orange** something offline or starting, **red** something
+  unresponsive or the server itself is down, **grey** unknown, none when no services are configured.
+- The menu lists each service with its status. Offline ones have **Start**. **Open Dashboard** opens the web UI
+  (services, the process list, force quit and editing live there).
+- **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
+  Login Items, where you can also turn it off. **Restart Server**, **Change Login…**, **Show Settings Folder** and
+  **Show Server Log** are there too.
+- If the server crashes the app restarts it (backing off to every 30s if it keeps failing). If the port is already
+  taken, the icon goes red and it keeps retrying until the port is free. Quitting the app stops the server; programs
+  *you started* from the dashboard keep running.
+
+Where things live: settings and data in `~/Library/Application Support/Server Monitor/` (`config.json`, `data/`),
+log in `~/Library/Logs/Server Monitor/server.log`. To bring existing services over, copy your project's
+`config.json` into that folder before first launch (or add them again in the dashboard).
+
+Notes:
+
+- Only one copy can listen on a port. If you previously ran it with `npm start` or the launchd agent
+  (`bin/install-launchd.sh uninstall`), stop that first.
+- The app is signed ad hoc, which is enough to run and to be a login item on the Mac that built it. To use it on
+  another Mac, build it there (needs Xcode or the Command Line Tools) rather than copying it, or you'll hit
+  Gatekeeper. Public distribution would need a Developer ID certificate and notarization.
+- macOS may ask once to allow incoming network connections (the dashboard listens for your other devices) and
+  local network access (for checks against devices on your LAN). Allow both.
+- `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
+  `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
+
+## Running without the app
 
 ```sh
 npm run set-password      # create the (single) login; min 12 characters
 npm start                 # https://localhost:8443
 ```
 
-Then sign in and add services in the browser (see below). To run it permanently (starts at login, restarts on crash):
+Then sign in and add services in the browser (see below). To run it permanently without the app (starts at login, restarts on crash):
 
 ```sh
 bin/install-launchd.sh            # install
@@ -104,10 +143,14 @@ services are set up.
   server-side against the live process table (ownership, protected list, start time), not trusted from the page.
 - Logins, failed logins, starts, quits and config changes are logged to stdout (to `data/logs/monitor.log` under
   launchd) with the client IP. Process command lines can contain secrets; they're only sent to signed-in users.
+- The menu bar app talks to the server over a unix socket (`control.sock`, mode 0600 in a 0700 folder), not the
+  network, so it needs no password; only your own macOS user can reach it. It can read service status and start
+  configured services, nothing more.
 - Strict CSP, no inline scripts, `no-store` caching. HSTS is sent only when you supply your own certificate.
 
 ## Tests
 
 ```sh
-npm test
+npm test            # server, API, UI-independent logic, control socket
+npm run test:macos  # Swift logic (status summary, login validation, socket protocol decoding)
 ```

@@ -292,6 +292,7 @@ function createServer({ store, user, tls, procs = new ProcessTable() }) {
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
   server.on('close', () => clearInterval(sessions.sweeper));
+  server.manager = manager; // used by the local control socket (src/control.js)
   return server;
 }
 

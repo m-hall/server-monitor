@@ -5,6 +5,11 @@ const { ConfigStore } = require('./config');
 const { loadUser } = require('./auth');
 const { loadTlsCredentials } = require('./cert');
 const { createServer } = require('./server');
+const { createControlServer } = require('./control');
+
+// Exit codes the macOS app understands.
+const EXIT_NO_LOGIN = 1;
+const EXIT_PORT_IN_USE = 3;
 
 function main() {
   const store = new ConfigStore(process.env.MONITOR_CONFIG || undefined);
@@ -12,18 +17,57 @@ function main() {
   const user = loadUser(config.server.dataDir);
   if (!user) {
     console.error('No login configured. Run `npm run set-password` first.');
-    process.exit(1);
+    process.exit(EXIT_NO_LOGIN);
   }
   const tls = loadTlsCredentials(config.server.tls, config.server.dataDir);
   const server = createServer({ store, user, tls });
   const { host, port } = config.server;
-  server.listen(port, host, () => {
+
+  let control = null;
+  let stopping = false;
+  const shutdown = () => {
+    if (stopping) return;
+    stopping = true;
+    if (control) control.close();
+    server.close(() => process.exit(0));
+    server.closeAllConnections(); // browsers keep connections open, which would stall close()
+    setTimeout(() => process.exit(0), 2000).unref();
+  };
+
+  server.on('error', (err) => {
+    if (err.code === 'EADDRINUSE') {
+      console.error(`Port ${port} is already in use. Is another copy of Server Monitor running?`);
+      process.exit(EXIT_PORT_IN_USE);
+    }
+    console.error(err);
+    process.exit(1);
+  });
+
+  server.listen(port, host, async () => {
     console.log(`Server monitor listening on https://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
     console.log(`Monitoring ${config.apps.length} service(s); data in ${path.resolve(config.server.dataDir)}`);
     console.log(`Quit scope: ${config.server.killScope}; editing from web UI: ${config.server.allowConfigEdit ? 'on' : 'off'}`);
     if (tls.selfSigned) console.log('Using a self-signed certificate: your browser will warn once; see README.');
+
+    if (process.env.MONITOR_CONTROL_SOCKET) {
+      control = createControlServer({ manager: server.manager, settings: config.server, tls });
+      try {
+        await control.listen(process.env.MONITOR_CONTROL_SOCKET);
+        console.log(`Control socket: ${process.env.MONITOR_CONTROL_SOCKET}`);
+      } catch (err) {
+        console.error(`Could not open control socket: ${err.message}`);
+      }
+    }
   });
-  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => server.close(() => process.exit(0)));
+
+  for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, shutdown);
+  // When launched by the menu bar app, our stdin is a pipe it holds open. If the app dies (even by crash),
+  // the pipe closes and we shut down instead of lingering as an orphan.
+  if (process.env.MONITOR_EXIT_ON_STDIN_CLOSE) {
+    process.stdin.on('end', shutdown);
+    process.stdin.on('close', shutdown);
+    process.stdin.resume();
+  }
 }
 
 main();

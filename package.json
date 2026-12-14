@@ -4,10 +4,15 @@
   "description": "HTTPS dashboard that monitors apps on this Mac and lets you start them remotely.",
   "private": true,
   "main": "src/server.js",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/main.js",
     "set-password": "node bin/set-password.js",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "app:build": "macos/build.sh",
+    "app:install": "macos/build.sh --install",
+    "test:macos": "macos/test.sh"
   }
 }
