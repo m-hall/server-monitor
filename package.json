@@ -13,6 +13,7 @@
     "test": "node --test test/",
     "app:build": "macos/build.sh",
     "app:install": "macos/build.sh --install",
-    "test:macos": "macos/test.sh"
+    "test:macos": "macos/test.sh",
+    "app:reset": "macos/reset.sh"
   }
 }

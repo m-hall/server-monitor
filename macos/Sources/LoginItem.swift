@@ -15,5 +15,16 @@ enum LoginItem {
         }
     }
 
+    /// Human-readable status, for the command-line flags below.
+    static var statusName: String {
+        switch status {
+        case .enabled: return "enabled"
+        case .requiresApproval: return "requiresApproval"
+        case .notRegistered: return "notRegistered"
+        case .notFound: return "notFound"
+        @unknown default: return "unknown"
+        }
+    }
+
     static func openSettings() { SMAppService.openSystemSettingsLoginItems() }
 }

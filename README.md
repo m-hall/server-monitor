@@ -52,6 +52,22 @@ Where things live: settings and data in `~/Library/Application Support/Server Mo
 log in `~/Library/Logs/Server Monitor/server.log`. To bring existing services over, copy your project's
 `config.json` into that folder before first launch (or add them again in the dashboard).
 
+**Starting over (for testing first launch).** `npm run app:reset` puts the app back to a brand-new state: it quits the
+app, turns off Open at Login, removes the certificate trust, and deletes the settings, your login, the certificate,
+the logs and the remembered "already asked" choices. It shows what it will do and asks first. Only the app's own data
+is touched, never your project's `data/` or `config.json`.
+
+```sh
+npm run app:reset                      # ask first
+npm run app:reset -- --keep-config     # keep your services (config.json), reset everything else
+npm run app:reset -- --dry-run         # just show what would happen
+npm run app:reset -- --yes             # don't ask
+```
+
+Then `open -a "Server Monitor"` runs the first-launch flow again. (If you've changed the code, `npm run app:install`
+first. An app built before this script existed can't turn off Open at Login itself, so the script falls back to the
+newest build in `dist/`, or tells you to switch it off in System Settings → General → Login Items.)
+
 Notes:
 
 - Only one copy can listen on a port. If you previously ran it with `npm start` or the launchd agent
