@@ -67,16 +67,33 @@ function saveUser(dataDir, username, passwordHash) {
 
 // Verifies credentials in roughly constant time whether or not the username is right.
 class Authenticator {
+  // `user` is null until the first login has been created (setup mode).
   constructor(user) {
     this.user = user;
     this.dummyHash = hashPassword(crypto.randomBytes(16).toString('hex'));
   }
 
+  setUser(user) {
+    this.user = user;
+  }
+
   async check(username, password) {
-    const userOk = safeEqual(username, this.user.username);
+    const userOk = Boolean(this.user) && safeEqual(username, this.user.username);
     const passOk = await verifyPassword(password, userOk ? this.user.passwordHash : await this.dummyHash);
     return userOk && passOk;
   }
+}
+
+// Checks a new username/password pair (create or change). Returns an error code or null.
+// Codes are shown by the setup/account pages, so no user input is ever echoed back.
+function validateNewLogin(username, password, confirmation) {
+  if (typeof username !== 'string' || username.trim() === '' || username.trim().length > 100 || /[\u0000-\u001f\u007f]/.test(username)) {
+    return 'username';
+  }
+  if (typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) return 'short';
+  if (password.length > 1024) return 'long';
+  if (password !== confirmation) return 'mismatch';
+  return null;
 }
 
 class SessionStore {
@@ -108,6 +125,11 @@ class SessionStore {
 
   destroy(token) {
     this.sessions.delete(token);
+  }
+
+  // After a password change every other device is signed out.
+  destroyExcept(keep) {
+    for (const token of this.sessions.keys()) if (token !== keep) this.sessions.delete(token);
   }
 
   sweep() {
@@ -157,6 +179,8 @@ module.exports = {
   verifyPassword,
   loadUser,
   saveUser,
+  safeEqual,
+  validateNewLogin,
   Authenticator,
   SessionStore,
   LoginThrottle,

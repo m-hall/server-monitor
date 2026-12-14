@@ -155,3 +155,38 @@ test('a stale socket file from a crashed run is replaced', async (t) => {
   }
   assert.ok(ok);
 });
+
+test('a fresh install with a setup token starts in setup mode and the app is told so', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = path.join(dir, 'config.json');
+  const socket = path.join(dir, 'control.sock');
+  const port = await freePort();
+  fs.writeFileSync(config, JSON.stringify({ server: { host: '127.0.0.1', port }, apps: [] }));
+  const child = spawn(process.execPath, [MAIN], {
+    env: { ...process.env, MONITOR_CONFIG: config, MONITOR_CONTROL_SOCKET: socket, MONITOR_SETUP_TOKEN: 'tok-123', MONITOR_EXIT_ON_STDIN_CLOSE: '1' },
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  t.after(() => child.kill('SIGKILL'));
+  let status;
+  for (let i = 0; i < 60 && !status; i++) {
+    await sleep(100);
+    try { status = (await viaSocket(socket, 'GET', '/status')).json; } catch { /* not up yet */ }
+  }
+  assert.ok(status, 'control socket should be up even before a login exists');
+  assert.equal(status.needsSetup, true);
+
+  // finish setup through the real form, then the status flips
+  const body = new URLSearchParams({ token: 'tok-123', username: 'mia', password: 'a-long-test-password', confirm: 'a-long-test-password' }).toString();
+  const res = await new Promise((resolve, reject) => {
+    const req = require('node:https').request({
+      host: '127.0.0.1', port, method: 'POST', path: '/setup', rejectUnauthorized: false,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
+    }, (r) => { r.resume(); r.on('end', () => resolve(r)); });
+    req.on('error', reject);
+    req.end(body);
+  });
+  assert.equal(res.statusCode, 303);
+  assert.equal((await viaSocket(socket, 'GET', '/status')).json.needsSetup, false);
+  assert.ok(fs.existsSync(path.join(dir, 'data', 'users.json')));
+});

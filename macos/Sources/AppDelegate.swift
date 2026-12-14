@@ -8,12 +8,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var polling = false
     private var pollTimer: Timer?
     private var sigtermSource: DispatchSourceSignal?
+    private var openedSetupThisRun = false
+    private var wasInSetup = false
+    private var certificateTrusted: Bool?   // nil until checked
 
     // MARK: launch / quit
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // menu bar only, no Dock icon
-        NSApp.mainMenu = MainMenu.make()      // without an Edit menu, Cmd+V/C/X/A do nothing in our dialogs
 
         if !Paths.isDevOverride, quitIfAlreadyRunning() { return }
 
@@ -37,15 +39,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.poll() }
 
-        // First run: ask for a login, start the server, offer to open at login.
-        DispatchQueue.main.async { [self] in
-            if !Paths.hasLogin { _ = LoginSetup.promptAndSave(changing: false) }
-            if Paths.hasLogin {
-                server.start()
-                offerLoginItemOnce()
-            }
-            poll()
-        }
+        // With no login yet the server starts in setup mode (see Paths.nodeEnvironment), and the first status
+        // report tells us to open the create-login page in the browser (see handleStatus).
+        server.start()
+        poll()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -87,24 +84,103 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard let self else { return }
                 self.polling = false
                 self.latest = try? result.get()
+                self.handleStatus()
                 self.refreshIcon()
             }
         }
+    }
+
+    /// Runs on every status report. The first time we learn a brand-new install is waiting for its login, open the
+    /// create-login page in the browser; when it's been created, offer the login item.
+    private func handleStatus() {
+        guard let status = latest else { return }
+        let needsSetup = status.needsSetup == true
+        if needsSetup && !openedSetupThisRun {
+            openedSetupThisRun = true
+            beginSetup()
+        }
+        if wasInSetup && !needsSetup { offerLoginItemOnce() }
+        wasInSetup = needsSetup
+        if certificateTrusted == nil { refreshCertificateTrust() }
+    }
+
+    /// Before sending you to a page with a password form, offer to make the browser trust it: browsers won't
+    /// offer to save a password on a page whose certificate they don't trust.
+    private func beginSetup() {
+        // development copies (SERVER_MONITOR_HOME) never touch the real browser, keychain or trust settings
+        if Paths.isDevOverride { openSetupPage(); return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let trusted = CertificateTrust.isTrusted()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.certificateTrusted = trusted
+                if self.latest?.selfSigned == true, !trusted, !UserDefaults.standard.bool(forKey: "askedToTrustCertificate") {
+                    UserDefaults.standard.set(true, forKey: "askedToTrustCertificate")
+                    self.offerCertificateTrust(thenOpenSetup: true)
+                } else {
+                    self.openSetupPage()
+                }
+            }
+        }
+    }
+
+    private func offerCertificateTrust(thenOpenSetup: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "Let your browser trust Server Monitor?"
+        alert.informativeText = "Server Monitor makes its own security certificate. Until your Mac trusts it, browsers show a warning "
+            + "and won't offer to save your password to your password manager.\n\n"
+            + "macOS will ask for your password or Touch ID to confirm. This only trusts that one certificate, for web "
+            + "connections, for your account."
+        alert.addButton(withTitle: "Trust Certificate")
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn { trustCertificate(thenOpenSetup: thenOpenSetup) }
+        else if thenOpenSetup { openSetupPage() }
+    }
+
+    private func trustCertificate(thenOpenSetup: Bool) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failure = CertificateTrust.trust()
+            let trusted = CertificateTrust.isTrusted()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.certificateTrusted = trusted
+                if let failure, !trusted { self.alert("Could not trust the certificate", failure) }
+                if thenOpenSetup { self.openSetupPage() }
+            }
+        }
+    }
+
+    private func refreshCertificateTrust() {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let trusted = CertificateTrust.isTrusted()
+            DispatchQueue.main.async { self?.certificateTrusted = trusted }
+        }
+    }
+
+    private func openSetupPage() {
+        let url = Summary.setupURL(port: latest?.port ?? Paths.configuredPort, token: Paths.setupToken, username: NSUserName())
+        if Paths.isDevOverride { print("setup-url: \(url.absoluteString)"); fflush(stdout); return }
+        NSWorkspace.shared.open(url)
     }
 
     private var health: Health {
         switch server.state {
         case .crashed: return .problem
         case .stopped: return .unknown
-        case .running: return latest.map { Summary.health(of: $0.apps) } ?? .unknown
+        case .running:
+            if latest?.needsSetup == true { return .warning }
+            return latest.map { Summary.health(of: $0.apps) } ?? .unknown
         }
     }
 
     private var statusLine: String {
         switch server.state {
-        case .stopped: return Paths.hasLogin ? "Server is stopped" : "Setup needed: create your login"
+        case .stopped: return "Server is stopped"
         case .crashed(let reason): return "Server problem: \(reason)"
-        case .running: return latest.map { Summary.headline(of: $0.apps) } ?? "Starting server…"
+        case .running:
+            if latest?.needsSetup == true { return "Setup needed: create your login" }
+            return latest.map { Summary.headline(of: $0.apps) } ?? "Starting server…"
         }
     }
 
@@ -125,7 +201,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: menu
 
-    func menuWillOpen(_ menu: NSMenu) { poll() }
+    func menuWillOpen(_ menu: NSMenu) {
+        poll()
+        refreshCertificateTrust()
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
@@ -140,10 +219,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
 
-        if !Paths.hasLogin {
-            menu.addItem(item("Create Login…", #selector(createLogin)))
+        if latest?.needsSetup == true {
+            menu.addItem(item("Create Login in Browser…", #selector(createLogin)))
         } else {
             menu.addItem(item("Open Dashboard", #selector(openDashboard), key: "d"))
+            menu.addItem(item("Change Login in Browser…", #selector(changeLogin)))
+        }
+        if latest?.selfSigned == true, certificateTrusted == false {
+            menu.addItem(item("Trust Dashboard Certificate…", #selector(trustCertificateFromMenu)))
         }
         menu.addItem(.separator())
 
@@ -155,7 +238,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(loginItem)
         menu.addItem(item("Restart Server", #selector(restartServer)))
-        if Paths.hasLogin { menu.addItem(item("Change Login…", #selector(changeLogin))) }
         menu.addItem(.separator())
         menu.addItem(item("Show Settings Folder", #selector(showSettingsFolder)))
         menu.addItem(item("Show Server Log", #selector(showLog)))
@@ -216,16 +298,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func createLogin() {
-        guard LoginSetup.promptAndSave(changing: false) else { return }
-        server.start()
-        offerLoginItemOnce()
-    }
+    @objc private func createLogin() { openSetupPage() }
 
-    @objc private func changeLogin() {
-        // the server reads the login at startup, so restart it to apply the new one
-        if LoginSetup.promptAndSave(changing: true) { server.restart() }
-    }
+    @objc private func changeLogin() { NSWorkspace.shared.open(Summary.accountURL(port: latest?.port ?? Paths.configuredPort)) }
+
+    @objc private func trustCertificateFromMenu() { offerCertificateTrust(thenOpenSetup: false) }
 
     @objc private func restartServer() {
         latest = nil

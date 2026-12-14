@@ -15,12 +15,15 @@ function main() {
   const store = new ConfigStore(process.env.MONITOR_CONFIG || undefined);
   const { config } = store;
   const user = loadUser(config.server.dataDir);
-  if (!user) {
+  // The macOS app passes a one-time token so a brand-new install can create its login in the browser.
+  // Without it (plain `npm start`), a missing login is an error and `npm run set-password` is the way in.
+  const setupToken = process.env.MONITOR_SETUP_TOKEN || null;
+  if (!user && !setupToken) {
     console.error('No login configured. Run `npm run set-password` first.');
     process.exit(EXIT_NO_LOGIN);
   }
   const tls = loadTlsCredentials(config.server.tls, config.server.dataDir);
-  const server = createServer({ store, user, tls });
+  const server = createServer({ store, user, tls, setupToken });
   const { host, port } = config.server;
 
   let control = null;
@@ -48,9 +51,10 @@ function main() {
     console.log(`Monitoring ${config.apps.length} service(s); data in ${path.resolve(config.server.dataDir)}`);
     console.log(`Quit scope: ${config.server.killScope}; editing from web UI: ${config.server.allowConfigEdit ? 'on' : 'off'}`);
     if (tls.selfSigned) console.log('Using a self-signed certificate: your browser will warn once; see README.');
+    if (!user) console.log('No login yet: waiting for it to be created from the app (setup mode).');
 
     if (process.env.MONITOR_CONTROL_SOCKET) {
-      control = createControlServer({ manager: server.manager, settings: config.server, tls });
+      control = createControlServer({ manager: server.manager, settings: config.server, tls, needsSetup: () => server.needsSetup() });
       try {
         await control.listen(process.env.MONITOR_CONTROL_SOCKET);
         console.log(`Control socket: ${process.env.MONITOR_CONTROL_SOCKET}`);

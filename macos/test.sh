@@ -6,5 +6,5 @@ unset SDKROOT
 export DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
-xcrun swiftc -swift-version 5 Sources/Model.swift Sources/MainMenu.swift Tests/main.swift -framework AppKit -o "$OUT/model-tests"
+xcrun swiftc -swift-version 5 Sources/Model.swift Sources/CertificateTrust.swift Sources/Paths.swift Tests/main.swift -o "$OUT/model-tests"
 "$OUT/model-tests"

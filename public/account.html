@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Account · Server Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <form id="account-form" class="card login" method="post" action="/account">
+      <h1>Change login</h1>
+      <p class="hint">Changing it signs out every other device.</p>
+      <input type="hidden" name="csrf" id="csrf">
+      <label>Username
+        <input name="username" id="username" autocomplete="username" required maxlength="100"
+               autocapitalize="none" autocorrect="off" spellcheck="false">
+      </label>
+      <label>Current password
+        <input name="current" type="password" autocomplete="current-password" required maxlength="1024">
+      </label>
+      <label>New password
+        <input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024"
+               passwordrules="minlength: 12; maxlength: 1024;">
+      </label>
+      <label>Repeat new password
+        <input name="confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="1024">
+      </label>
+      <p id="error" class="error" role="alert"></p>
+      <button id="submit" type="submit" class="primary">Change login</button>
+      <a class="back" href="/">Back to the dashboard</a>
+    </form>
+
+    <div id="done" class="card login" hidden>
+      <h1>Login changed</h1>
+      <p class="hint">Your new password is active. Other devices have been signed out.</p>
+      <a class="button primary" href="/">Back to the dashboard</a>
+    </div>
+  </main>
+  <script src="/account.js"></script>
+</body>
+</html>

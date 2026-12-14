@@ -117,3 +117,10 @@ dialog legend { padding: 0 6px; font-size: 0.85rem; color: var(--text); }
 .hint { color: var(--muted); font-size: 0.82rem; margin: 0; }
 .actions { display: flex; gap: 8px; align-items: center; }
 .actions .spacer { flex: 1; }
+
+/* ---- setup / account pages ---- */
+a.button, a.back { font: inherit; text-decoration: none; text-align: center; }
+a.button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+a.button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+a.back { color: var(--muted); font-size: 0.9rem; }
+.login .hint { margin: 0; }

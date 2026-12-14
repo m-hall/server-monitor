@@ -15,14 +15,34 @@ npm run app:install       # builds dist/Server Monitor.app and copies it to /App
 open -a "Server Monitor"
 ```
 
-First launch asks you to create the dashboard login, then offers to open at login. After that:
+**Creating your login.** On first launch the app opens a page in your default browser where you choose a username and
+password. It's an ordinary web form with the standard `username` / `new-password` fields, so your browser and
+whatever password manager macOS is set to use (System Settings → General → AutoFill & Passwords) can suggest a strong
+password and offer to save it, the same as for any website. You're signed in straight away, and the app then offers
+to open at login. **Change Login in Browser…** in the menu opens the same kind of form for changing it later (it also
+signs every other device out).
+
+Why a web page and not a native window: macOS only offers "save this password" to a native app that has the
+associated-domains entitlement, which needs a paid Apple Developer account and a website that vouches for the app
+(Apple's [Password AutoFill docs](https://developer.apple.com/documentation/security/password-autofill)). A browser
+does it for any page, with no entitlement.
+
+**Trusting the certificate.** The dashboard uses a certificate it made itself, and browsers generally won't offer to
+save a password on a page whose certificate they don't trust. So before opening the form, the app offers to have
+macOS trust *that one certificate* (for web connections, for your account only); macOS asks for your password or Touch
+ID. You can skip it, and do it later from **Trust Dashboard Certificate…**. To undo it:
+`security remove-trusted-cert ~/Library/Application\ Support/Server\ Monitor/data/tls/cert.pem`. Browsers other than
+Safari and Chrome (Firefox, for one) keep their own trust store and will still show a warning. If the certificate is
+ever regenerated (e.g. you delete `data/tls`), trust it again.
+
+If the browser doesn't offer to save, you can still save it by hand; nothing else depends on it. After that:
 
 - The icon shows a dot: **green** all online, **orange** something offline or starting, **red** something
   unresponsive or the server itself is down, **grey** unknown, none when no services are configured.
 - The menu lists each service with its status. Offline ones have **Start**. **Open Dashboard** opens the web UI
   (services, the process list, force quit and editing live there).
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
-  Login Items, where you can also turn it off. **Restart Server**, **Change Login…**, **Show Settings Folder** and
+  Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
 - If the server crashes the app restarts it (backing off to every 30s if it keeps failing). If the port is already
   taken, the icon goes red and it keeps retrying until the port is free. Quitting the app stops the server; programs
@@ -143,6 +163,11 @@ services are set up.
   server-side against the live process table (ownership, protected list, start time), not trusted from the page.
 - Logins, failed logins, starts, quits and config changes are logged to stdout (to `data/logs/monitor.log` under
   launchd) with the client IP. Process command lines can contain secrets; they're only sent to signed-in users.
+- The first login can only be created in setup mode, which exists only when the app launched the server on a
+  brand-new install. It needs a one-time token that the app generates and puts in the page's URL *fragment* (never
+  sent to any server or logged), and it only accepts requests coming from this Mac. Once a login exists the form
+  disappears and the token is useless. Passwords are never written to logs. A plain `npm start` has no setup mode:
+  use `npm run set-password`.
 - The menu bar app talks to the server over a unix socket (`control.sock`, mode 0600 in a 0700 folder), not the
   network, so it needs no password; only your own macOS user can reach it. It can read service status and start
   configured services, nothing more.
@@ -152,5 +177,5 @@ services are set up.
 
 ```sh
 npm test            # server, API, UI-independent logic, control socket
-npm run test:macos  # Swift logic (status summary, login validation, socket protocol decoding)
+npm run test:macos  # Swift logic (status summary, setup URLs and token, certificate trust checks)
 ```

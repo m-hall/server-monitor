@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 enum Paths {
     /// Set SERVER_MONITOR_HOME to keep a development copy's data apart from the real one.
@@ -37,13 +38,25 @@ enum Paths {
         Bundle.main.resourceURL!.appendingPathComponent("server", isDirectory: true)
     }
 
+    /// The dashboard port from config.json (8443 if unset); used for URLs before the server has reported its own.
+    static var configuredPort: Int {
+        guard let data = try? Data(contentsOf: configFile),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let port = (json["server"] as? [String: Any])?["port"] as? Int else { return 8443 }
+        return port
+    }
+
     static var hasLogin: Bool { FileManager.default.fileExists(atPath: usersFile.path) }
 
-    static var currentUsername: String? {
-        guard let data = try? Data(contentsOf: usersFile),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
-        return json["username"] as? String
-    }
+    /// One-time secret for creating the first login. Generated per app run and handed to the server, which
+    /// only accepts it from this Mac; the app puts it in the setup URL it opens.
+    static let setupToken: String = {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return Data(bytes).base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }()
 
     /// Environment for the Node server and its helper scripts. Login items start with a bare PATH, but start
     /// commands like `brew services start ...` or `npm start` need the usual tool locations.
@@ -59,6 +72,7 @@ enum Paths {
         env["MONITOR_CONFIG"] = configFile.path
         env["MONITOR_CONTROL_SOCKET"] = socket.path
         env["MONITOR_EXIT_ON_STDIN_CLOSE"] = "1"
+        if !hasLogin { env["MONITOR_SETUP_TOKEN"] = setupToken } // lets a brand-new install create its login in the browser
         return env
     }
 }

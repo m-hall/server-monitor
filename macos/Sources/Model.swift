@@ -13,6 +13,7 @@ struct StatusResponse: Decodable, Equatable {
     let version: String
     let port: Int
     let selfSigned: Bool
+    let needsSetup: Bool?   // true on a brand-new install, until the first login is created in the browser
     let apps: [Service]
 }
 
@@ -50,15 +51,16 @@ enum Summary {
         URL(string: "https://localhost:\(port ?? 8443)")!
     }
 
-    /// Validation for the "create login" dialog; returns an error message, or nil if fine.
-    static func validateLogin(username: String, password: String, confirmation: String) -> String? {
-        let name = username.trimmingCharacters(in: .whitespacesAndNewlines)
-        if name.isEmpty { return "Enter a username." }
-        if name.contains("\n") || name.contains("\r") { return "The username can't contain line breaks." }
-        if password.count < 12 { return "The password must be at least 12 characters." }
-        if password.count > 1024 { return "The password is too long (1024 characters at most)." }
-        if password.contains("\n") || password.contains("\r") { return "The password can't contain line breaks." }
-        if password != confirmation { return "The passwords don't match." }
-        return nil
+    /// The page where the first login is created. The one-time token goes in the URL *fragment*, which browsers
+    /// never send to any server or write to logs; the page puts it back into the form that is posted.
+    static func setupURL(port: Int?, token: String, username: String) -> URL {
+        var components = URLComponents(string: "https://localhost:\(port ?? 8443)/setup")!
+        let name = username.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        components.percentEncodedFragment = "t=\(token)&u=\(name)"
+        return components.url!
+    }
+
+    static func accountURL(port: Int?) -> URL {
+        URL(string: "https://localhost:\(port ?? 8443)/account")!
     }
 }

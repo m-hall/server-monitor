@@ -1,4 +1,4 @@
-import AppKit
+import Foundation
 
 var failures = 0
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -24,33 +24,42 @@ check(Summary.headline(of: [svc("unresponsive"), svc("online")]) == "1 online ·
 check(Summary.dashboardURL(port: 9000).absoluteString == "https://localhost:9000", "dashboard URL uses the configured port")
 check(Summary.dashboardURL(port: nil).absoluteString == "https://localhost:8443", "dashboard URL defaults to 8443")
 
-// login validation
-check(Summary.validateLogin(username: "mia", password: "long-enough-pw", confirmation: "long-enough-pw") == nil, "valid login accepted")
-check(Summary.validateLogin(username: "  ", password: "long-enough-pw", confirmation: "long-enough-pw") != nil, "blank username rejected")
-check(Summary.validateLogin(username: "mia", password: "short", confirmation: "short") != nil, "short password rejected")
-check(Summary.validateLogin(username: "mia", password: "long-enough-pw", confirmation: "long-enough-px") != nil, "mismatch rejected")
-check(Summary.validateLogin(username: "mia", password: "long-enough\npw", confirmation: "long-enough\npw") != nil, "newline in password rejected")
-check(Summary.validateLogin(username: "mi\na", password: "long-enough-pw", confirmation: "long-enough-pw") != nil, "newline in username rejected")
-
 // decoding what the control socket really sends
-let json = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[{"id":"a","name":"A","status":"online","detail":"1 process","canStart":false}]}"#
+let json = #"{"version":"1.0.0","port":8443,"selfSigned":true,"needsSetup":true,"apps":[{"id":"a","name":"A","status":"online","detail":"1 process","canStart":false}]}"#
 let decoded = try? JSONDecoder().decode(StatusResponse.self, from: Data(json.utf8))
-check(decoded?.apps.first?.name == "A" && decoded?.port == 8443, "decodes control socket status JSON")
+check(decoded?.apps.first?.name == "A" && decoded?.port == 8443 && decoded?.needsSetup == true, "decodes control socket status JSON (including needsSetup)")
+let older = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[]}"#
+check((try? JSONDecoder().decode(StatusResponse.self, from: Data(older.utf8)))?.needsSetup == nil, "decodes a status without needsSetup (older server)")
 
-// main menu: without an Edit menu, paste/copy/cut/select-all silently fail in a menu-bar-only app's dialogs
-let edit = MainMenu.make().items.compactMap(\.submenu).first { $0.title == "Edit" }
-func binding(_ key: String, shift: Bool = false) -> String? {
-    edit?.items.first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == (shift ? [.command, .shift] : .command) }
-        .map { NSStringFromSelector($0.action!) }
-}
-check(edit != nil, "main menu has an Edit menu")
-check(binding("v") == "paste:", "Cmd+V is wired to paste:")
-check(binding("c") == "copy:", "Cmd+C is wired to copy:")
-check(binding("x") == "cut:", "Cmd+X is wired to cut:")
-check(binding("a") == "selectAll:", "Cmd+A is wired to selectAll:")
-check(binding("z") == "undo:", "Cmd+Z is wired to undo:")
-check(binding("z", shift: true) == "redo:", "Cmd+Shift+Z is wired to redo:")
-check(edit?.items.allSatisfy { $0.isSeparatorItem || $0.target == nil } == true, "Edit items target the first responder (so they act on whichever field is focused)")
+// URLs the app opens
+let setup = Summary.setupURL(port: 9000, token: "tok_en-123", username: "Mia Hall & co")
+check(setup.scheme == "https" && setup.host == "localhost" && setup.port == 9000 && setup.path == "/setup", "setup URL targets https://localhost:<port>/setup")
+check(setup.query == nil, "setup URL: the token is not in the query string (which would reach the server and its logs)")
+check(setup.fragment == "t=tok_en-123&u=Mia%20Hall%20%26%20co" || setup.fragment == "t=tok_en-123&u=Mia Hall & co", "setup URL: token and username travel in the fragment")
+check(URLComponents(url: setup, resolvingAgainstBaseURL: false)?.percentEncodedFragment == "t=tok_en-123&u=Mia%20Hall%20%26%20co", "setup URL: username is percent-encoded so & and spaces can't break the fragment")
+check(Summary.setupURL(port: nil, token: "t", username: "x").port == 8443, "setup URL defaults to port 8443")
+check(Summary.accountURL(port: 9000).absoluteString == "https://localhost:9000/account", "account URL")
+
+// the one-time setup token
+let t1 = Paths.setupToken
+check(t1.count >= 40 && t1.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression) != nil, "setup token: long and URL-safe (\(t1.count) chars)")
+check(Paths.setupToken == t1, "setup token: stable for the life of the app")
+check(Paths.nodeEnvironment()["MONITOR_SETUP_TOKEN"] == (Paths.hasLogin ? nil : t1), "setup token: only handed to the server while no login exists")
+
+// certificate trust: a certificate nobody trusted must not be reported as trusted (the positive case needs the user's
+// confirmation dialog, so it can't be exercised in a test)
+let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("sm-cert-\(UUID().uuidString)")
+try! FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+defer { try? FileManager.default.removeItem(at: tmp) }
+let gen = Process()
+gen.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+gen.arguments = ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", tmp.appendingPathComponent("k.pem").path, "-out", tmp.appendingPathComponent("c.pem").path,
+                 "-days", "30", "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost"]
+gen.standardOutput = FileHandle.nullDevice; gen.standardError = FileHandle.nullDevice
+try! gen.run(); gen.waitUntilExit()
+check(!CertificateTrust.isTrusted(file: tmp.appendingPathComponent("c.pem")), "an untrusted self-signed certificate is reported as untrusted")
+check(!CertificateTrust.isTrusted(file: tmp.appendingPathComponent("missing.pem")), "a missing certificate is reported as untrusted")
+check(CertificateTrust.trust(file: tmp.appendingPathComponent("missing.pem")) != nil, "trusting a missing certificate reports an error instead of crashing")
 
 print(failures == 0 ? "\nall Swift model tests passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

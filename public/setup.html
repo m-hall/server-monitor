@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Create your login · Server Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <!-- A real form submission (not fetch), with standard autocomplete tokens, so the browser and the system's
+         password manager recognise it: they can suggest a strong password and offer to save it. -->
+    <form id="setup-form" class="card login" method="post" action="/setup">
+      <h1>Create your login</h1>
+      <p class="hint">
+        This is how you'll sign in to Server Monitor from a browser. Use a long password; anyone with it can start and
+        quit programs on this Mac.
+      </p>
+      <input type="hidden" name="token" id="token">
+      <label>Username
+        <input name="username" id="username" autocomplete="username" required maxlength="100"
+               autocapitalize="none" autocorrect="off" spellcheck="false">
+      </label>
+      <label>Password
+        <input name="password" type="password" autocomplete="new-password" required minlength="12" maxlength="1024"
+               passwordrules="minlength: 12; maxlength: 1024;">
+      </label>
+      <label>Repeat password
+        <input name="confirm" type="password" autocomplete="new-password" required minlength="12" maxlength="1024">
+      </label>
+      <p id="error" class="error" role="alert"></p>
+      <button id="submit" type="submit" class="primary">Create login</button>
+    </form>
+  </main>
+  <script src="/setup.js"></script>
+</body>
+</html>
