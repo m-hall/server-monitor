@@ -36,6 +36,14 @@ jobs:
         with:
           node-version-file: .tool-versions
 
+      # Costs a second, and makes a failure caused by the machine (not the code) obvious in the log.
+      - name: Show the environment
+        run: |
+          sw_vers
+          echo "node $(node --version)"
+          echo "hostname: $(hostname) (${#HOSTNAME} characters)"
+          for o in $(type -ap openssl); do echo "$o -> $("$o" version)"; done
+
       - name: Server and API tests
         run: npm test
 

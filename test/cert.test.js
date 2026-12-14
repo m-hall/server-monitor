@@ -1,0 +1,115 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { loadTlsCredentials, subjectAltNames, validDnsName } = require('../src/cert');
+
+const tmpdir = (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cert-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+};
+const noInterfaces = {};
+const empty = { certFile: null, keyFile: null, altNames: [] };
+
+test('which host names may go into the certificate', () => {
+  for (const ok of ['localhost', 'mia-pro5.local', 'Mac-1781445128759.local', 'a', 'a.b.c', 'x'.repeat(63), `${'a'.repeat(63)}.${'b'.repeat(63)}`]) {
+    assert.equal(validDnsName(ok), true, ok);
+  }
+  for (const bad of ['', 'ci/host', "Mia's Mac", 'under_score', 'has space', '-leading.hyphen', 'trailing-.hyphen', 'a..b', '.leading', 'x'.repeat(64), `${'a'.repeat(63)}.`.repeat(5), 'host=1', 'münchen.local', undefined, null, 42]) {
+    assert.equal(validDnsName(bad), false, String(bad));
+  }
+});
+
+test('subject alternative names: what is included and what is left out', () => {
+  const interfaces = {
+    lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }, { family: 'IPv6', address: '::1', internal: true }],
+    en0: [{ family: 'IPv4', address: '192.168.1.20', internal: false }, { family: 'IPv6', address: 'fe80::1%en0', internal: false }],
+  };
+  const names = (hostname, extra = []) => subjectAltNames(extra, { hostname, interfaces }).split(',');
+
+  assert.deepEqual(names('mia-pro5.local'), ['DNS:localhost', 'IP:127.0.0.1', 'IP:::1', 'DNS:mia-pro5.local', 'IP:192.168.1.20']);
+  // a bad hostname is simply left out (and never breaks creation); the essentials are always there
+  for (const bad of ['', 'ci/host', 'x'.repeat(140), "Mia's Mac"]) {
+    assert.deepEqual(names(bad), ['DNS:localhost', 'IP:127.0.0.1', 'IP:::1', 'IP:192.168.1.20'], JSON.stringify(bad));
+  }
+  // user-supplied extras: valid ones in, invalid ones skipped with a warning
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (m) => warnings.push(m);
+  try {
+    assert.deepEqual(names('h.local', ['dashboard.example.com', '10.0.0.5', 'bad name', '']).slice(-2), ['DNS:dashboard.example.com', 'IP:10.0.0.5']);
+  } finally { console.warn = realWarn; }
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /bad name/);
+});
+
+// the regression: certificate creation used to fail outright for these on every openssl, so the server never started
+for (const [label, hostname] of [
+  ['an ordinary hostname', 'mia-pro5.local'],
+  ['a 140 character hostname', 'runner-'.repeat(20)],
+  ['an empty hostname', ''],
+  ['a hostname with a slash', 'ci/host'],
+  ['a hostname with an apostrophe and a space', "Mia's Mac"],
+  ['a hostname with an underscore', 'build_agent_7'],
+]) {
+  test(`creates a working certificate with ${label}`, (t) => {
+    const dir = tmpdir(t);
+    const realLog = console.log;
+    console.log = () => {};
+    let creds;
+    try { creds = loadTlsCredentials(empty, dir, { hostname }); } finally { console.log = realLog; }
+
+    assert.equal(creds.selfSigned, true);
+    const cert = new crypto.X509Certificate(creds.cert);
+    assert.equal(cert.subject, 'CN=Server Monitor');
+    assert.equal(cert.checkHost('localhost'), 'localhost', 'valid for https://localhost');
+    assert.equal(cert.checkIP('127.0.0.1'), '127.0.0.1', 'valid for https://127.0.0.1');
+    assert.ok(new Date(cert.validTo) - Date.now() > 800 * 24 * 3600 * 1000, 'valid for over two years');
+    if (/^[A-Za-z0-9.-]+$/.test(hostname) && hostname.length <= 63 && hostname) assert.equal(cert.checkHost(hostname), hostname);
+    // and it's genuinely usable: the private key matches the certificate
+    assert.ok(cert.checkPrivateKey(crypto.createPrivateKey(creds.key)));
+    assert.equal(fs.statSync(path.join(dir, 'tls', 'key.pem')).mode & 0o777, 0o600);
+  });
+}
+
+test('reuses an existing certificate instead of making a new one', (t) => {
+  const dir = tmpdir(t);
+  const realLog = console.log;
+  console.log = () => {};
+  try {
+    const first = loadTlsCredentials(empty, dir, {});
+    // a broken openssl would fail if it were called again
+    const second = loadTlsCredentials(empty, dir, { openssl: '/nonexistent/openssl' });
+    assert.equal(second.cert.compare(first.cert), 0);
+  } finally { console.log = realLog; }
+});
+
+test('when openssl fails, the error says what openssl said', (t) => {
+  const dir = tmpdir(t);
+  const fake = path.join(dir, 'fake-openssl');
+  fs.writeFileSync(fake, '#!/bin/sh\necho "Generating a key" >&2\necho "req: Unknown option: -nodes" >&2\necho "req: use -help for summary" >&2\nexit 1\n', { mode: 0o755 });
+  assert.throws(
+    () => loadTlsCredentials(empty, path.join(dir, 'data'), { openssl: fake }),
+    (err) => /Could not create the dashboard's certificate/.test(err.message)
+      && err.message.includes('req: Unknown option: -nodes')
+      && err.message.includes('req: use -help for summary'),
+  );
+  assert.throws(
+    () => loadTlsCredentials(empty, path.join(dir, 'data2'), { openssl: '/nonexistent/openssl' }),
+    /"\/nonexistent\/openssl" was not found/,
+  );
+});
+
+test('a certificate you supply yourself is used as is', (t) => {
+  const dir = tmpdir(t);
+  fs.writeFileSync(path.join(dir, 'c.pem'), 'CERT');
+  fs.writeFileSync(path.join(dir, 'k.pem'), 'KEY');
+  const creds = loadTlsCredentials({ certFile: path.join(dir, 'c.pem'), keyFile: path.join(dir, 'k.pem'), altNames: [] }, dir);
+  assert.equal(creds.selfSigned, false);
+  assert.equal(creds.cert.toString(), 'CERT');
+});

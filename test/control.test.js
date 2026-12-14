@@ -108,7 +108,7 @@ test('SIGTERM shuts down cleanly even with an open browser connection', async (t
   const { child, exited, port } = await launch(t);
   const idle = net.connect(port, '127.0.0.1'); // a lingering client, like a browser keep-alive
   idle.on('error', () => {});
-  await new Promise((r) => idle.once('connect', r));
+  await new Promise((resolve, reject) => { idle.once('connect', resolve); idle.once('error', reject); }); // fail fast, never wait forever
   child.kill('SIGTERM');
   const result = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
   assert.notEqual(result, 'timeout');

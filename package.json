@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node src/main.js",
     "set-password": "node bin/set-password.js",
-    "test": "node --test test/",
+    "test": "node --test --test-timeout=60000 test/",
     "app:build": "macos/build.sh",
     "app:install": "macos/build.sh --install",
     "test:macos": "macos/test.sh",
