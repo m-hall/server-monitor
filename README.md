@@ -45,6 +45,10 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
   Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
+- **Check for Updates…** asks GitHub for the latest release (drafts and pre-releases are skipped) and compares its
+  tag, `v<version>`, with the version you're running. If there's a newer one you can download its DMG or read the
+  release notes; it doesn't install anything itself, and it only checks when you ask. It reads the repository from
+  `ServerMonitorReleaseRepository` in `macos/Info.plist` (remove the key to hide the menu item).
 - If the server crashes the app restarts it (backing off to every 30s if it keeps failing). If the port is already
   taken, the icon goes red and it keeps retrying until the port is free. Quitting the app stops the server; programs
   *you started* from the dashboard keep running.

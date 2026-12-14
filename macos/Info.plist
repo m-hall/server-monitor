@@ -11,6 +11,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>0.0.0</string>
   <key>CFBundleVersion</key><string>1</string>
+  <!-- where "Check for Updates…" looks for releases (owner/name on GitHub); remove it to hide that menu item -->
+  <key>ServerMonitorReleaseRepository</key><string>m-hall/server-monitor</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
   <!-- menu bar only: no Dock icon, no app switcher entry -->

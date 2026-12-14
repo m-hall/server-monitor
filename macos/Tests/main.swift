@@ -71,5 +71,48 @@ check(!CertificateTrust.isTrusted(file: tmp.appendingPathComponent("c.pem")), "a
 check(!CertificateTrust.isTrusted(file: tmp.appendingPathComponent("missing.pem")), "a missing certificate is reported as untrusted")
 check(CertificateTrust.trust(file: tmp.appendingPathComponent("missing.pem")) != nil, "trusting a missing certificate reports an error instead of crashing")
 
+// update checks: versions
+func v(_ text: String) -> AppVersion { AppVersion(text)! }
+check(v("1.10.0") > v("1.9.0"), "versions compare numerically, not as text")
+check(v("v2.0.0") > v("1.99.99"), "a leading v is ignored")
+check(v("1.2") == v("1.2.0"), "missing parts count as zero")
+check(v("1.2.0") < v("1.2.1") && !(v("1.2.1") < v("1.2.0")), "patch releases are ordered")
+check(v("V1.0.0").description == "1.0.0", "versions print without the v")
+for bad in ["", "v", "1.2.3-beta", "1..2", "latest", "1.x", "١.٢"] { check(AppVersion(bad) == nil, "not a version: “\(bad)”") }
+
+// update checks: GitHub's answer
+func releaseJSON(tag: String, page: String = "https://github.com/o/r/releases/tag/v1.1.0", assets: String = "[]") -> Data {
+    Data(#"{"tag_name":"\#(tag)","html_url":"\#(page)","draft":false,"assets":\#(assets)}"#.utf8)
+}
+let dmgAsset = #"[{"name":"Server-Monitor-1.1.0-arm64.dmg.sha256","browser_download_url":"https://github.com/o/r/releases/download/v1.1.0/a.sha256"},{"name":"Server-Monitor-1.1.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v1.1.0/Server-Monitor-1.1.0-arm64.dmg"}]"#
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: dmgAsset), current: "1.0.0") {
+    check(update.version == v("1.1.0"), "a newer release is reported")
+    check(update.downloadURL.lastPathComponent == "Server-Monitor-1.1.0-arm64.dmg", "the download is the .dmg, not its checksum")
+    check(update.releaseNotesURL.absoluteString == "https://github.com/o/r/releases/tag/v1.1.0", "release notes link is the release page")
+} else { check(false, "a newer release is reported") }
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "1.0.0") {
+    check(update.downloadURL == update.releaseNotesURL, "no .dmg attached: download falls back to the release page")
+} else { check(false, "release without assets still counts as an update") }
+check(Updates.interpret(status: 200, data: releaseJSON(tag: "v1.0.0"), current: "1.0.0") == .success(.upToDate), "same version is up to date")
+check(Updates.interpret(status: 200, data: releaseJSON(tag: "v0.9.0"), current: "1.0.0") == .success(.upToDate), "an older release isn't offered as an update")
+check(Updates.interpret(status: 404, data: Data(), current: "1.0.0") == .success(.noReleases), "404 means no releases yet")
+for status in [403, 429] {
+    if case .failure(let error) = Updates.interpret(status: status, data: Data(), current: "1.0.0") { check(error.message.contains("limiting"), "HTTP \(status) is explained as rate limiting") }
+    else { check(false, "HTTP \(status) is a failure") }
+}
+if case .failure = Updates.interpret(status: 500, data: Data(), current: "1.0.0") { check(true, "HTTP 500 is a failure") } else { check(false, "HTTP 500 is a failure") }
+if case .failure = Updates.interpret(status: 200, data: Data("<html>".utf8), current: "1.0.0") { check(true, "a response that isn't JSON is a failure") } else { check(false, "a response that isn't JSON is a failure") }
+if case .failure = Updates.interpret(status: 200, data: releaseJSON(tag: "nightly"), current: "1.0.0") { check(true, "a release tag that isn't a version is a failure") } else { check(false, "a release tag that isn't a version is a failure") }
+if case .failure = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "dev") { check(true, "an unrecognised installed version is a failure") } else { check(false, "an unrecognised installed version is a failure") }
+if case .failure = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", page: "https://evil.example/x"), current: "1.0.0") { check(true, "a release page off GitHub is refused") } else { check(false, "a release page off GitHub is refused") }
+let evilAsset = #"[{"name":"x.dmg","browser_download_url":"https://evil.example/x.dmg"}]"#
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: evilAsset), current: "1.0.0") {
+    check(update.downloadURL == update.releaseNotesURL, "a download link off GitHub is ignored")
+} else { check(false, "a download link off GitHub is ignored") }
+check(Updates.trustedURL("http://github.com/o/r") == nil, "plain http links are refused")
+check(Updates.trustedURL("https://github.com.evil.example/o") == nil && Updates.trustedURL("https://notgithub.com/o") == nil, "look-alike hosts are refused")
+check(Updates.trustedURL("https://objects.github.com/x") != nil && Updates.trustedURL("https://github.com/o/r") != nil, "github.com and its subdomains are accepted")
+check(Updates.latestReleaseURL(repository: "o/r").absoluteString == "https://api.github.com/repos/o/r/releases/latest", "the latest-release endpoint")
+
 print(failures == 0 ? "\nall Swift model tests passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
