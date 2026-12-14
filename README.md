@@ -94,10 +94,12 @@ and drag **Server Monitor** onto **Applications**. It checks the image after bui
 Releases are built by GitHub Actions, only when you ask for one:
 
 1. Raise `version` in `package.json` and commit it to `main`.
-2. On GitHub: **Actions → Release → Run workflow**, with **Use workflow from: main**.
+2. Check the **Tests** run for that commit is green (Actions → Tests).
+3. On GitHub: **Actions → Release → Run workflow**, with **Use workflow from: main**.
 
-It runs the tests, builds the app with the Node version from `.tool-versions`, makes the DMG, and publishes a release
-tagged `v<version>` with the DMG and its checksum attached plus install notes and auto-generated change notes. It
+It builds the app with the Node version from `.tool-versions`, makes the DMG, and publishes a release tagged
+`v<version>` with the DMG and its checksum attached plus install notes and auto-generated change notes. It **doesn't
+run the tests**: the Tests workflow does, on every push to `main`, so step 2 is how you know the commit is good. It
 stops straight away if that tag already exists or the run isn't on `main`. The options when you run it:
 
 - **Publish a GitHub release**: untick it for a dry run. The DMG is built and kept with that run (Actions →
@@ -229,3 +231,8 @@ services are set up.
 npm test            # server, API, UI-independent logic, control socket
 npm run test:macos  # Swift logic (status summary, setup URLs and token, certificate trust checks)
 ```
+
+GitHub runs both on every push to `main` (Actions → **Tests**), and you can run it by hand from the same page. A push
+that only changes Markdown files skips it, and a newer push cancels an older run that's still going. They run on a
+macOS runner because the process and certificate code is macOS-specific, and macOS minutes are billed at 10× on
+private repositories.

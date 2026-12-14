@@ -1,7 +1,8 @@
 name: Release
 
 # Manual only: Actions tab -> Release -> Run workflow. Builds the macOS app from main, wraps it in a DMG, and
-# publishes a GitHub release tagged v<version> (the version in package.json).
+# publishes a GitHub release tagged v<version> (the version in package.json). It does not run the tests; the
+# "Tests" workflow does that on every push to main, so check it's green for the commit you're releasing.
 on:
   workflow_dispatch:
     inputs:
@@ -28,7 +29,7 @@ permissions:
 
 jobs:
   release:
-    name: Test, build and release
+    name: Build and release
     # Apple silicon. The app embeds this runner's Node, so the DMG is arm64 only.
     runs-on: macos-latest
     timeout-minutes: 30
@@ -82,11 +83,6 @@ jobs:
             echo "::error::The tag ${TAG} already exists. Raise the version in package.json (and commit it to main), then run this again."
             exit 1
           fi
-
-      - name: Run the tests
-        run: |
-          npm test
-          npm run test:macos
 
       - name: Build the app and the DMG
         run: macos/make-dmg.sh

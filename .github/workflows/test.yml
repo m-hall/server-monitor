@@ -1,0 +1,43 @@
+name: Tests
+
+# Runs on every push to main, and by hand from the Actions tab. (The release workflow doesn't run tests; this is
+# where they run, so check this is green for a commit before you release it.)
+on:
+  push:
+    branches: [main]
+    # a documentation-only push can't break anything, and macOS minutes are expensive
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+# A newer push makes an older, still-running test run for the same branch pointless.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test
+    # The process and certificate code is macOS-specific (ps, lsof, security, openssl), so this has to run on a Mac.
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same Node as the app embeds and as mise/asdf use locally (.tool-versions).
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Server and API tests
+        run: npm test
+
+      - name: macOS app logic tests
+        run: npm run test:macos
