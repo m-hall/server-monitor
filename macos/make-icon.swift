@@ -41,10 +41,10 @@ func appIcon() -> NSBitmapImageRep {
     let unit = tile.width / 32
     tileColor.setFill()
     NSBezierPath(roundedRect: tile, xRadius: 7 * unit, yRadius: 7 * unit).fill()
-    // tile.svg places the glyph with translate(5 5) scale(1.3333)
+    // tile.svg places the glyph with translate(4 4) scale(1.3333), which centres it
     let scale = unit * 4 / 3
     NSColor.white.setFill()
-    glyph(transform: { x, y in NSPoint(x: tile.minX + 5 * unit + x * scale, y: tile.maxY - 5 * unit - y * scale) }, scale: scale).fill()
+    glyph(transform: { x, y in NSPoint(x: tile.minX + 4 * unit + x * scale, y: tile.maxY - 4 * unit - y * scale) }, scale: scale).fill()
     NSGraphicsContext.restoreGraphicsState()
     return rep
 }
