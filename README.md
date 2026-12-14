@@ -227,8 +227,6 @@ a port check if the process is listening on one (otherwise a process check), and
 from its command line (`open -a` for `.app` bundles). Check that command before saving; for programs started with
 unusual arguments it's only a guess.
 
-You'll be asked for your password on every save or delete.
-
 ### Which services count toward the menu bar
 
 Every service has a **Counts toward the menu bar status** tick (in the editor, on by default; `affectsStatus` in
@@ -239,7 +237,7 @@ in the menu bar menu or changes the icon, so a service that's often down on purp
 
 ### How often things are checked
 
-**Settings** (top right of the dashboard, password to save) sets two rates, in seconds, from 1 to 3600:
+**Settings** (top right of the dashboard) sets two rates, in seconds, from 1 to 3600:
 
 | | Default | |
 | --- | --- | --- |
@@ -286,7 +284,7 @@ Each drive is in one of three zones, by how much of it is used (the total of wha
 Drives start with the defaults, **80%** and **95%**. **Limits** on a drive sets its own. Each level is either a **share of
 the drive** (`%`) or an **amount of used space** (GB or TB, counted in thousands as Finder does), and the two can be
 different kinds, for example cloudy at 70% and stormy at 1.8 TB. The stormy level has to be higher than the cloudy one.
-Saving asks for your password, like other settings, and **Use the defaults** puts a drive back. A bar shows the three
+**Use the defaults** puts a drive back. A bar shows the three
 zones with a marker for where the drive is now.
 
 macOS gives drives no serial number, so the limits are filed under the drive's model name and size (for example
@@ -358,9 +356,10 @@ services are set up.
   again to change it. Sessions end when the monitor restarts.
 - Every API route except login needs a session cookie (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`).
   State-changing requests also need a per-session CSRF token, a JSON content type and a same-origin `Origin`.
-- Saving or deleting a service re-asks for the password, so a stolen session cookie alone can't plant a start
-  command. Wrong passwords there count toward the same lockout as login (5 failures lock that IP out for 30s,
-  doubling up to 15 min).
+- Saving or deleting a service, and changing settings, needs only a signed-in session (and the CSRF token above), not
+  the password again. That means anyone holding a session can plant a start command, so keep sessions to devices you
+  trust, or set `allowConfigEdit: false` to make the config read-only. Wrong passwords at login lock that IP out
+  (5 failures lock it out for 30s, doubling up to 15 min).
 - Start commands come only from `config.json`; the start button sends just an id. Quit requests are checked
   server-side against the live process table (ownership, protected list, start time), not trusted from the page.
 - Logins, failed logins, starts, quits and config changes are logged to stdout (to `data/logs/monitor.log` under

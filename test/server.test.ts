@@ -284,14 +284,11 @@ test('disk limits: defaults, custom levels, and the zone the drive is in', async
 
   const limits = { cloudy: { percent: 50 }, stormy: { bytes: 650 } };
   const put = (body: object) => send('PUT', '/api/config/disk', { tracked: false, ...body });
-  assert.equal((await put({ key: d.key, limits })).status, 403); // no password
-  assert.equal((await put({ key: d.key, limits, password: 'nope' })).status, 403);
-  assert.equal(store.diskLimits(d.key), null);
-  const bad = await put({ key: d.key, limits: { cloudy: { percent: 90 }, stormy: { bytes: 650 } }, password: PASSWORD });
+  const bad = await put({ key: d.key, limits: { cloudy: { percent: 90 }, stormy: { bytes: 650 } } });
   assert.equal(bad.status, 400); // 90% of this drive is above 650 bytes
   assert.match(bad.json.error, /higher/);
 
-  assert.equal((await put({ key: d.key, limits, password: PASSWORD })).status, 200);
+  assert.equal((await put({ key: d.key, limits })).status, 200);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).diskLimits, { 'Stick · 1000': limits });
   d = await stick(); // the disk list is remembered, but the limits are not
   assert.equal(d.customLimits, true);
@@ -303,17 +300,17 @@ test('disk limits: defaults, custom levels, and the zone the drive is in', async
   used = 100;
   assert.equal((await send('POST', '/api/disks/disk9/refresh', {})).json.disk.zone, 'sunny');
 
-  assert.equal((await put({ key: d.key, limits: null, password: PASSWORD })).status, 200); // back to the defaults
+  assert.equal((await put({ key: d.key, limits: null })).status, 200); // back to the defaults
   d = await stick();
   assert.equal(d.customLimits, false);
   assert.equal(d.cloudyFromBytes, 800);
 
   // tracking is its own setting, kept whatever the limits are
-  assert.equal((await put({ key: d.key, limits: null, tracked: true, password: PASSWORD })).status, 200);
+  assert.equal((await put({ key: d.key, limits: null, tracked: true })).status, 200);
   assert.equal((await stick()).tracked, true);
   assert.deepEqual(store.config.trackedDisks, new Set([d.key]));
-  assert.equal((await put({ key: d.key, limits: null, tracked: 'yes', password: PASSWORD })).status, 400);
-  assert.equal((await send('PUT', '/api/config/disk', { key: d.key, limits: null, password: PASSWORD })).status, 400); // "tracked" is required
+  assert.equal((await put({ key: d.key, limits: null, tracked: 'yes' })).status, 400);
+  assert.equal((await send('PUT', '/api/config/disk', { key: d.key, limits: null })).status, 400); // "tracked" is required
 });
 
 test('disk list says why it failed', async (t) => {
@@ -382,17 +379,11 @@ test('killScope limits what can be quit', async (t) => {
   await new Promise((r) => (a.child.signalCode ? r(undefined) : a.child.once('exit', r)));
 });
 
-test('editing services from the UI needs the password and persists', async (t) => {
+test('editing services from the UI persists', async (t) => {
   const { get, send, file, store } = await boot(t);
   const app = { id: 'web', name: 'Web', check: { type: 'port', port: 3000 }, start: 'echo hi', startGraceSeconds: 10 };
 
-  assert.equal((await send('PUT', '/api/config/apps/web', { app })).status, 403); // no password
-  const wrong = await send('PUT', '/api/config/apps/web', { app, password: 'nope' });
-  assert.equal(wrong.status, 403);
-  assert.match(wrong.json.error, /incorrect/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps, []);
-
-  const saved = await send('PUT', '/api/config/apps/web', { app, password: PASSWORD });
+  const saved = await send('PUT', '/api/config/apps/web', { app });
   assert.equal(saved.status, 200);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps.map((a: any) => a.id), ['web']);
   assert.equal(store.apps.length, 1);
@@ -403,36 +394,31 @@ test('editing services from the UI needs the password and persists', async (t) =
   assert.equal(cfg.apps[0].startGraceSeconds, 10);
 
   // edit in place
-  const edited = await send('PUT', '/api/config/apps/web', { app: { ...app, name: 'Web 2', start: '' }, password: PASSWORD });
+  const edited = await send('PUT', '/api/config/apps/web', { app: { ...app, name: 'Web 2', start: '' } });
   assert.equal(edited.status, 200);
   assert.equal(store.apps[0].name, 'Web 2');
   assert.equal(store.apps[0].start, null);
 
   // invalid input is a 400 and leaves everything alone
   const before = fs.readFileSync(file, 'utf8');
-  const bad = await send('PUT', '/api/config/apps/web', { app: { ...app, check: { type: 'port', port: 'x' } }, password: PASSWORD });
+  const bad = await send('PUT', '/api/config/apps/web', { app: { ...app, check: { type: 'port', port: 'x' } } });
   assert.equal(bad.status, 400);
   assert.match(bad.json.error, /port/);
-  assert.equal((await send('PUT', '/api/config/apps/web', { app: { ...app, id: 'other' }, password: PASSWORD })).status, 400);
+  assert.equal((await send('PUT', '/api/config/apps/web', { app: { ...app, id: 'other' } })).status, 400);
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 
-  assert.equal((await send('DELETE', '/api/config/apps/web', { password: 'nope' })).status, 403);
-  assert.equal((await send('DELETE', '/api/config/apps/nope', { password: PASSWORD })).status, 404);
-  assert.equal((await send('DELETE', '/api/config/apps/web', { password: PASSWORD })).status, 200);
+  assert.equal((await send('DELETE', '/api/config/apps/nope', {})).status, 404);
+  assert.equal((await send('DELETE', '/api/config/apps/web', {})).status, 200);
   assert.deepEqual((await get('/api/apps')).json.apps, []);
 });
 
-test('poll rates are shown to the dashboard and changed live, with the password', async (t) => {
+test('poll rates are shown to the dashboard and changed live', async (t) => {
   const { get, send, file, store } = await boot(t);
   assert.equal((await get('/api/apps')).json.pollSeconds, 5);
   assert.deepEqual((await get('/api/config')).json.polling, { dashboardSeconds: 5, menuBarSeconds: 3 });
 
   const polling = { dashboardSeconds: 15, menuBarSeconds: 45 };
-  assert.equal((await send('PUT', '/api/config/polling', { polling })).status, 403); // no password
-  assert.equal((await send('PUT', '/api/config/polling', { polling, password: 'nope' })).status, 403);
-  assert.equal(store.polling.dashboardSeconds, 5);
-
-  const saved = await send('PUT', '/api/config/polling', { polling, password: PASSWORD });
+  const saved = await send('PUT', '/api/config/polling', { polling });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.json.polling, polling);
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).polling, polling);
@@ -442,11 +428,11 @@ test('poll rates are shown to the dashboard and changed live, with the password'
 
   const before = fs.readFileSync(file, 'utf8');
   for (const bad of [{ dashboardSeconds: 0, menuBarSeconds: 3 }, { dashboardSeconds: 5, menuBarSeconds: 'x' }, { dashboardSeconds: 5, menuBarSeconds: 7200 }]) {
-    const res = await send('PUT', '/api/config/polling', { polling: bad, password: PASSWORD });
+    const res = await send('PUT', '/api/config/polling', { polling: bad });
     assert.equal(res.status, 400);
     assert.match(res.json.error, /seconds/);
   }
-  assert.equal((await send('PUT', '/api/config/polling', { password: PASSWORD })).status, 200); // nothing given: the defaults
+  assert.equal((await send('PUT', '/api/config/polling', {})).status, 200); // nothing given: the defaults
   assert.equal((await get('/api/apps')).json.pollSeconds, 5);
   assert.notEqual(fs.readFileSync(file, 'utf8'), before);
 });
@@ -458,16 +444,17 @@ test('allowConfigEdit:false makes the config read-only', async (t) => {
   });
   assert.equal(login.json.features.canEdit, false);
   const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
-  assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 403);
-  assert.equal((await send('DELETE', '/api/config/apps/a', { password: PASSWORD })).status, 403);
-  assert.equal((await send('PUT', '/api/config/polling', { polling: { dashboardSeconds: 9, menuBarSeconds: 9 }, password: PASSWORD })).status, 403);
+  assert.equal((await send('PUT', '/api/config/apps/b', { app })).status, 403);
+  assert.equal((await send('DELETE', '/api/config/apps/a', {})).status, 403);
+  assert.equal((await send('PUT', '/api/config/polling', { polling: { dashboardSeconds: 9, menuBarSeconds: 9 } })).status, 403);
 });
 
-test('repeated wrong passwords on config changes lock the editor out', async (t) => {
-  const { send } = await boot(t);
+test('config changes need a signed-in session with the CSRF token, but no password', async (t) => {
+  const { port, cookie, send } = await boot(t);
   const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
-  for (let i = 0; i < 5; i++) assert.equal((await send('PUT', '/api/config/apps/b', { app, password: 'bad' })).status, 403);
-  assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 429);
+  assert.equal((await request(port, 'PUT', '/api/config/apps/b', { body: { app } })).status, 401); // not signed in
+  assert.equal((await request(port, 'PUT', '/api/config/apps/b', { body: { app }, headers: { Cookie: cookie } })).status, 403); // no CSRF token
+  assert.equal((await send('PUT', '/api/config/apps/b', { app })).status, 200); // signed in: no password asked
 });
 
 test('an unreadable process list is reported, not shown as an empty list', async (t) => {

@@ -274,25 +274,6 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     return redirect(res, '/account?ok=1');
   }
 
-  // Re-asks for the password before changing what the monitor will run. Shares the login lockout,
-  // so a stolen session cookie can't be used to guess the password either.
-  async function confirmPassword(res: http.ServerResponse, ip: string, password: unknown): Promise<boolean> {
-    const wait = throttle.retryAfterMs(ip);
-    if (wait > 0) {
-      send(res, 429, { error: 'Too many attempts. Try again later.' }, { headers: { 'Retry-After': String(Math.ceil(wait / 1000)) } });
-      return false;
-    }
-    const ok = typeof password === 'string' && password.length <= 1024 && (await auth.check(auth.user!.username, password));
-    if (!ok) {
-      throttle.fail(ip);
-      console.warn(`${stamp()} wrong password on config change from ${ip}`);
-      send(res, 403, { error: 'Password is incorrect' });
-      return false;
-    }
-    throttle.succeed(ip);
-    return true;
-  }
-
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
   const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key));
 
@@ -434,7 +415,6 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     if (req.method === 'PUT' && ROUTES.configPolling.test(url.pathname)) {
       if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
       const body = await readJson(req);
-      if (!(await confirmPassword(res, ip, body.password))) return undefined;
       try {
         const polling = store.setPolling(body.polling);
         console.log(`${stamp()} poll rates set to dashboard ${polling.dashboardSeconds}s, menu bar ${polling.menuBarSeconds}s by ${session.username} from ${ip}`);
@@ -447,7 +427,6 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     if (req.method === 'PUT' && ROUTES.configDisk.test(url.pathname)) {
       if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
       const body = await readJson(req);
-      if (!(await confirmPassword(res, ip, body.password))) return undefined;
       try {
         const size = (await disks.drives()).find((d) => d.key === body.key)?.sizeBytes ?? null;
         const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked }, size);
@@ -462,7 +441,6 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     if ((m = ROUTES.configApp.exec(url.pathname)) && (req.method === 'PUT' || req.method === 'DELETE')) {
       if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
       const body = await readJson(req);
-      if (!(await confirmPassword(res, ip, body.password))) return undefined;
       try {
         if (req.method === 'PUT') {
           const app = store.upsert(m[1], body.app);

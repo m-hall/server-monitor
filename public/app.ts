@@ -498,7 +498,6 @@ const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown a
   stormyValue: HTMLInputElement;
   stormyUnit: HTMLSelectElement;
   tracked: HTMLInputElement;
-  password: HTMLInputElement;
 };
 
 const UNIT_BYTES = { GB: 1e9, TB: 1e12 } as const;
@@ -538,7 +537,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, password: limitsForm().password.value } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {
@@ -548,7 +547,6 @@ async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | n
 
 $('limits-cancel').addEventListener('click', () => $<HTMLDialogElement>('limits-dialog').close());
 $('limits-reset').addEventListener('click', () => saveLimits(null));
-$<HTMLDialogElement>('limits-dialog').addEventListener('close', () => { limitsForm().password.value = ''; });
 $<HTMLFormElement>('limits-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const f = limitsForm();
@@ -576,7 +574,6 @@ interface EditorFields {
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
   affectsStatus: HTMLInputElement;
-  password: HTMLInputElement;
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -623,7 +620,7 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.affectsStatus.checked = src.affectsStatus !== false;
   syncEditorGroups();
   $<HTMLDialogElement>('editor').showModal();
-  (isNew ? f.name : f.password).focus();
+  f.name.focus();
 }
 
 function matcherFrom(f: EditorFields, prefix: 'check' | 'proc'): Matcher | undefined {
@@ -669,11 +666,10 @@ $('editor-cancel').addEventListener('click', () => $<HTMLDialogElement>('editor'
 
 form().addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = fields();
   $('editor-error').textContent = '';
   const app = appFromForm();
   try {
-    await api(`/api/config/apps/${encodeURIComponent(app.id)}`, { method: 'PUT', body: { app, password: f.password.value } });
+    await api(`/api/config/apps/${encodeURIComponent(app.id)}`, { method: 'PUT', body: { app } });
     $<HTMLDialogElement>('editor').close();
     refresh();
   } catch (err) {
@@ -685,7 +681,7 @@ $('editor-delete').addEventListener('click', async () => {
   const id = state.editingId!;
   if (!confirm(`Stop monitoring "${id}"? This only removes it from the list; the program itself is not touched.`)) return;
   try {
-    await api(`/api/config/apps/${encodeURIComponent(id)}`, { method: 'DELETE', body: { password: fields().password.value } });
+    await api(`/api/config/apps/${encodeURIComponent(id)}`, { method: 'DELETE' });
     state.expanded.delete(id);
     $<HTMLDialogElement>('editor').close();
     refresh();
@@ -695,7 +691,6 @@ $('editor-delete').addEventListener('click', async () => {
 });
 
 $<HTMLDialogElement>('editor').addEventListener('close', () => {
-  fields().password.value = ''; // never leave the password sitting in the DOM
   delete fields().id.dataset.touched;
 });
 
@@ -704,7 +699,6 @@ $<HTMLDialogElement>('editor').addEventListener('close', () => {
 const settingsForm = () => $<HTMLFormElement>('settings-form').elements as unknown as {
   dashboardSeconds: HTMLInputElement;
   menuBarSeconds: HTMLInputElement;
-  password: HTMLInputElement;
 };
 
 async function openSettings() {
@@ -723,7 +717,6 @@ async function openSettings() {
 
 $('settings').addEventListener('click', openSettings);
 $('settings-cancel').addEventListener('click', () => $<HTMLDialogElement>('settings-dialog').close());
-$<HTMLDialogElement>('settings-dialog').addEventListener('close', () => { settingsForm().password.value = ''; });
 $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = settingsForm();
@@ -733,7 +726,6 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
       method: 'PUT',
       body: {
         polling: { dashboardSeconds: Number(f.dashboardSeconds.value), menuBarSeconds: Number(f.menuBarSeconds.value) },
-        password: f.password.value,
       },
     });
     state.pollMs = polling.dashboardSeconds * 1000;
