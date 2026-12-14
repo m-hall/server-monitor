@@ -224,3 +224,52 @@ test('the pages are served, and the account page needs no special route handling
   for (const p of ['/account', '/account.js', '/setup.js', '/']) assert.equal((await request(port, 'GET', p)).status, 200, p);
   assert.equal((await request(port, 'GET', '/setup')).headers.location, '/'); // a login exists: no setup form
 });
+
+// What browsers really send on a form submission. Under `Referrer-Policy: no-referrer` that includes `Origin: null`,
+// which made the real setup page answer "Bad Request" while curl-based tests (no Origin header at all) passed.
+test('browsers can submit the setup form: real browser headers are accepted, hostile ones are not', async (t) => {
+  const form = { token: TOKEN, username: 'mia', password: PASSWORD, confirm: PASSWORD };
+  const attempt = async (headers) => {
+    const { port, srv } = await boot(t, { setupToken: TOKEN });
+    const res = await request(port, 'POST', '/setup', { form, headers });
+    return { res, created: !srv.needsSetup() };
+  };
+
+  const page = await boot(t, { setupToken: TOKEN });
+  assert.equal((await request(page.port, 'GET', '/setup')).headers['referrer-policy'], 'same-origin');
+
+  // what a browser sends now (the policy is same-origin, so Origin is the real one)
+  const real = await attempt({ Origin: 'https://127.0.0.1', 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate' });
+  assert.equal(real.res.status, 303);
+  assert.equal(real.created, true);
+
+  // even if a policy change ever brings back `Origin: null`, Sec-Fetch-Site vouches for it
+  const nullButSameOrigin = await attempt({ Origin: 'null', 'Sec-Fetch-Site': 'same-origin' });
+  assert.equal(nullButSameOrigin.res.status, 303);
+  assert.equal(nullButSameOrigin.created, true);
+
+  // hostile: a sandboxed iframe on another site (Origin: null, cross-site)
+  const sandboxed = await attempt({ Origin: 'null', 'Sec-Fetch-Site': 'cross-site' });
+  assert.equal(sandboxed.res.status, 400);
+  assert.equal(sandboxed.created, false);
+  // hostile: another web app on this Mac (localhost:3000 is "same-site" but not our origin)
+  const sameSite = await attempt({ Origin: 'https://localhost:3000', 'Sec-Fetch-Site': 'same-site' });
+  assert.equal(sameSite.res.status, 400);
+  assert.equal(sameSite.created, false);
+  // older browser with no Sec-Fetch-Site: a bare "null" Origin is refused rather than guessed at
+  const bareNull = await attempt({ Origin: 'null' });
+  assert.equal(bareNull.res.status, 400);
+  assert.equal(bareNull.created, false);
+});
+
+test('browsers can submit the account form with the same headers', async (t) => {
+  const { port } = await boot(t, { withUser: true });
+  const s = await signIn(port);
+  const form = { csrf: s.csrf, username: 'mia', current: PASSWORD, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
+  const browser = { Cookie: s.cookie, 'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'navigate', Origin: 'null' };
+
+  const hostile = await request(port, 'POST', '/account', { form, headers: { ...browser, 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(hostile.status, 400);
+  const ok = await request(port, 'POST', '/account', { form, headers: browser });
+  assert.equal(ok.headers.location, '/account?ok=1');
+});

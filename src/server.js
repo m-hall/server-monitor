@@ -106,7 +106,9 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'X-Frame-Options': 'DENY',
-      'Referrer-Policy': 'no-referrer',
+      // "same-origin", not "no-referrer": under no-referrer browsers send `Origin: null` on form submissions, which
+      // can't be told apart from a hostile sandboxed page. Nothing is sent to other sites either way.
+      'Referrer-Policy': 'same-origin',
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Content-Security-Policy':
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; " +
@@ -122,7 +124,15 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
   }
 
   const isJsonRequest = (req) => String(req.headers['content-type'] || '').startsWith('application/json');
-  const sameOrigin = (req) => !req.headers.origin || req.headers.origin === `https://${req.headers.host}`;
+  // Is this request from one of our own pages? Browsers add Sec-Fetch-Site themselves and pages can't forge or
+  // strip it, so it wins when present ("same-site" is rejected: another app on localhost:3000 is same-site but
+  // not us). Otherwise fall back to Origin, where a literal "null" (sandboxed iframes) is never accepted.
+  const sameOrigin = (req) => {
+    const site = req.headers['sec-fetch-site'];
+    if (site) return site === 'same-origin';
+    const { origin } = req.headers;
+    return !origin || origin === `https://${req.headers.host}`;
+  };
 
   // State-changing requests must be JSON, same-origin, and carry the per-session CSRF token.
   function csrfOk(req, session) {
