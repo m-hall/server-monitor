@@ -10,7 +10,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { normalize, ConfigStore } = require('../src/config');
 const { runCheck } = require('../src/checks');
-const { ProcessTable, processHealth, parsePs, parseLsof } = require('../src/procs');
+const { ProcessTable, ProcessListError, processHealth, parsePs, parseLsof } = require('../src/procs');
 const { hashPassword, verifyPassword, LoginThrottle, SessionStore } = require('../src/auth');
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
@@ -194,4 +194,33 @@ test('sessions expire', () => {
   const { token } = store.create('u');
   assert.equal(store.get(token), null);
   clearInterval(store.sweeper);
+});
+
+test('process list works whatever locale the monitor was started in', async () => {
+  // ps prints lstart in the user's locale ("Mon 14 Dec ..." in en_CA); we must force the C locale.
+  const saved = { LC_ALL: process.env.LC_ALL, LANG: process.env.LANG };
+  try {
+    for (const locale of ['en_CA.UTF-8', 'fr_CA.UTF-8', 'de_DE.UTF-8', 'ja_JP.UTF-8']) {
+      process.env.LC_ALL = locale;
+      process.env.LANG = locale;
+      const { ProcessTable: Fresh } = (delete require.cache[require.resolve('../src/procs')], require('../src/procs'));
+      const procs = await new Fresh().snapshot();
+      assert.ok(procs.length > 10, `${locale}: parsed ${procs.length} processes`);
+      assert.ok(procs.some((p) => p.pid === process.pid), `${locale}: sees itself`);
+    }
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    delete require.cache[require.resolve('../src/procs')];
+  }
+});
+
+test('process table reports unreadable ps output instead of returning an empty list', async () => {
+  const garbage = new ProcessTable({ runner: async () => ({ stdout: 'lun. 14 déc. nonsense\n', stderr: '', pid: 0, ok: true }) });
+  await assert.rejects(garbage.snapshot(), (err) => err instanceof ProcessListError && /unrecognised ps output \(first line: lun\. 14/.test(err.message));
+
+  const broken = new ProcessTable({ runner: async () => ({ stdout: '', stderr: 'ps: Operation not permitted\n', pid: 0, ok: false }) });
+  await assert.rejects(broken.snapshot(), /ps failed \(ps: Operation not permitted\)/);
 });

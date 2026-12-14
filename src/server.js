@@ -284,8 +284,8 @@ function createServer({ store, user, tls, procs = new ProcessTable() }) {
         return send(res, 200, file.body, { type: file.type });
       } catch (err) {
         const status = err.status || 500;
-        if (status === 500) console.error(err);
-        if (!res.headersSent) send(res, status, { error: status === 500 ? 'Internal error' : err.message });
+        if (status === 500 && !err.expose) console.error(err);
+        if (!res.headersSent) send(res, status, { error: status === 500 && !err.expose ? 'Internal error' : err.message });
       }
     },
   );

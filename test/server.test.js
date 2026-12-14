@@ -12,6 +12,7 @@ const { ConfigStore } = require('../src/config');
 const { hashPassword } = require('../src/auth');
 const { loadTlsCredentials } = require('../src/cert');
 const { createServer } = require('../src/server');
+const { ProcessTable } = require('../src/procs');
 
 const PASSWORD = 'a-long-test-password';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -52,14 +53,14 @@ const freePort = () =>
   });
 
 // Boots a real HTTPS server on a temp dir and logs in. Returns helpers bound to the session.
-async function boot(t, { server = {}, apps = [] } = {}) {
+async function boot(t, { server = {}, apps = [], procs } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
   fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data', ...server }, apps }));
   const store = new ConfigStore(file);
   const user = { username: 'mia', passwordHash: await hashPassword(PASSWORD) };
-  const srv = createServer({ store, user, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  const srv = createServer({ store, user, procs, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const { port } = srv.address();
@@ -303,4 +304,27 @@ test('repeated wrong passwords on config changes lock the editor out', async (t)
   const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
   for (let i = 0; i < 5; i++) assert.equal((await send('PUT', '/api/config/apps/b', { app, password: 'bad' })).status, 403);
   assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 429);
+});
+
+test('an unreadable process list is reported, not shown as an empty list', async (t) => {
+  const broken = new ProcessTable({ runner: async () => ({ stdout: 'garbage\n', stderr: '', pid: 0, ok: true }) });
+  const origError = console.error;
+  console.error = () => {}; // expected failure; keep test output clean
+  t.after(() => { console.error = origError; });
+  const { get } = await boot(t, {
+    procs: broken,
+    apps: [
+      { id: 'proc', name: 'Needs ps', check: { type: 'process', name: 'x' } },
+      { id: 'port', name: 'Port only', check: { type: 'port', port: await freePort() } },
+    ],
+  });
+
+  const list = await get('/api/processes');
+  assert.equal(list.status, 500);
+  assert.match(list.json.error, /Could not read the process list: unrecognised ps output/);
+
+  // the dashboard still works: the process check says "unknown" (not a false "offline"), port checks are unaffected
+  const apps = (await get('/api/apps')).json.apps;
+  assert.deepEqual(apps.map((a) => [a.id, a.status]), [['proc', 'unknown'], ['port', 'offline']]);
+  assert.match(apps[0].detail, /Could not read the process list/);
 });

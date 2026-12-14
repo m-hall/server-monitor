@@ -13,12 +13,26 @@ const PROTECTED_NAMES = new Set(['launchd', 'loginwindow', 'WindowServer', 'kern
 const PS_RE =
   /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+([\d.]+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]{8}\s+\d{4})\s+(.*)$/;
 
+// ps formats `lstart` according to the locale (e.g. "Mon 14 Dec ..." in en_CA, "lun. 14 déc. ..." in fr_CA),
+// so always run it in the C locale or the output can't be parsed.
+const FIXED_LOCALE_ENV = { ...process.env, LC_ALL: 'C', LANG: 'C' };
+
 function run(cmd, args, timeout = 8000) {
   return new Promise((resolve) => {
-    const child = execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024 }, (err, stdout) => {
-      resolve({ stdout: err && !stdout ? '' : stdout, pid: child.pid, ok: !err });
+    const child = execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024, env: FIXED_LOCALE_ENV }, (err, stdout, stderr) => {
+      resolve({ stdout: stdout || '', stderr: stderr || '', pid: child.pid, ok: !err, error: err });
     });
   });
+}
+
+// Thrown when the process list can't be read; the message is safe to show to the signed-in user.
+class ProcessListError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'ProcessListError';
+    this.status = 500;
+    this.expose = true;
+  }
 }
 
 function flagsFor(stat) {
@@ -107,7 +121,9 @@ function matchesProc(proc, matcher) {
 }
 
 class ProcessTable {
-  constructor() {
+  constructor({ runner = run } = {}) {
+    this.runner = runner;
+    this.lastLoggedAt = 0;
     this.cache = null;
     this.portsCache = null;
     this.ancestors = new Set([process.pid]);
@@ -122,12 +138,33 @@ class ProcessTable {
   }
 
   async load() {
+    try {
+      return await this.read();
+    } catch (err) {
+      // Logged at most once a minute: the dashboard polls every few seconds.
+      if (Date.now() - this.lastLoggedAt > 60_000) {
+        this.lastLoggedAt = Date.now();
+        console.error(`${new Date().toISOString()} ${err.message}`);
+      }
+      throw err;
+    }
+  }
+
+  async read() {
     const [a, b] = await Promise.all([
-      run('ps', ['-axwwo', 'pid=,ppid=,uid=,user=,stat=,pcpu=,rss=,etime=,lstart=,comm=']),
-      run('ps', ['-axwwo', 'pid=,command=']),
+      this.runner('ps', ['-axwwo', 'pid=,ppid=,uid=,user=,stat=,pcpu=,rss=,etime=,lstart=,comm=']),
+      this.runner('ps', ['-axwwo', 'pid=,command=']),
     ]);
+    if (!a.ok && !a.stdout.trim()) {
+      const why = (a.stderr || (a.error && a.error.message) || 'unknown error').trim().split('\n')[0];
+      throw new ProcessListError(`Could not read the process list: ps failed (${why})`);
+    }
     const own = new Set([a.pid, b.pid]); // our own `ps` children would otherwise match patterns
     const procs = parsePs(a.stdout, b.stdout).filter((p) => !own.has(p.pid));
+    if (procs.length === 0) {
+      const sample = (a.stdout.split('\n').find((l) => l.trim()) || '(no output)').trim().slice(0, 120);
+      throw new ProcessListError(`Could not read the process list: unrecognised ps output (first line: ${sample})`);
+    }
     this.ancestors = this.computeAncestors(procs);
     return procs;
   }
@@ -197,4 +234,4 @@ class ProcessTable {
   }
 }
 
-module.exports = { ProcessTable, matchesProc, processHealth, parsePs, parseLsof, PROTECTED_NAMES };
+module.exports = { ProcessTable, ProcessListError, matchesProc, processHealth, parsePs, parseLsof, PROTECTED_NAMES };

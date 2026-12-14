@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { runCheck } = require('./checks');
-const { processHealth } = require('./procs');
+const { processHealth, ProcessListError } = require('./procs');
 
 const CACHE_MS = 2000;
 
@@ -51,7 +51,23 @@ class AppManager {
 
   async statusOf(app) {
     const matcher = this.matcherFor(app);
-    const procs = matcher ? await this.procs.matching(matcher) : [];
+    let procs = [];
+    let procError = null;
+    if (matcher) {
+      try {
+        procs = await this.procs.matching(matcher);
+      } catch (err) {
+        if (!(err instanceof ProcessListError)) throw err;
+        procError = err.message;
+      }
+    }
+    // A process check can't be evaluated without the process list; say so rather than claiming "offline".
+    if (procError && app.check.type === 'process') {
+      return {
+        id: app.id, name: app.name, description: app.description, status: 'unknown', detail: procError,
+        canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
+      };
+    }
     const health = processHealth(procs);
 
     let online;

@@ -135,7 +135,7 @@ async function refresh() {
     $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
     banner('');
   } catch (err) {
-    if (err.status !== 401) banner(`Cannot reach the server: ${err.message}`);
+    if (err.status !== 401) banner(err.status ? err.message : `Cannot reach the server: ${err.message}`);
   }
   if (!$('dashboard').hidden) timer = setTimeout(refresh, POLL_MS);
 }
