@@ -1,14 +1,12 @@
 #!/usr/bin/env node
-'use strict';
-
 // Creates or replaces the single login for the monitor. Usage: npm run set-password
 // Non-interactive (e.g. scripts): printf 'username\npassword\n' | npm run set-password
 
-const readline = require('node:readline');
-const { ConfigStore } = require('../src/config');
-const { hashPassword, saveUser, MIN_PASSWORD_LENGTH } = require('../src/auth');
+import readline from 'node:readline';
+import { ConfigStore } from '../src/config.ts';
+import { hashPassword, saveUser, MIN_PASSWORD_LENGTH } from '../src/auth.ts';
 
-function askHidden(prompt) {
+function askHidden(prompt: string): Promise<string> {
   return new Promise((resolve) => {
     process.stdout.write(prompt);
     const stdin = process.stdin;
@@ -16,7 +14,7 @@ function askHidden(prompt) {
     stdin.resume();
     stdin.setEncoding('utf8');
     let buf = '';
-    const onData = (chunk) => {
+    const onData = (chunk: string) => {
       for (const ch of chunk) {
         if (ch === '\r' || ch === '\n' || ch === '\u0004') {
           stdin.setRawMode(false);
@@ -37,10 +35,10 @@ function askHidden(prompt) {
   });
 }
 
-async function readAnswers() {
+async function readAnswers(): Promise<{ username: string; password: string; again: string }> {
   if (process.stdin.isTTY) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    const username = await new Promise((r) => rl.question('Username: ', r));
+    const username = await new Promise<string>((r) => rl.question('Username: ', r));
     rl.close();
     const password = await askHidden('Password: ');
     const again = await askHidden('Repeat password: ');
@@ -51,7 +49,7 @@ async function readAnswers() {
   return { username: (lines[0] || '').trim(), password: lines[1] || '', again: lines[1] || '' };
 }
 
-async function main() {
+async function main(): Promise<void> {
   const { config } = new ConfigStore(process.env.MONITOR_CONFIG || undefined); // creates config.json on first use
   const { username, password, again } = await readAnswers();
   if (!username) throw new Error('Username cannot be empty.');

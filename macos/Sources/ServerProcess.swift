@@ -29,7 +29,7 @@ final class ServerProcess {
 
         let p = Process()
         p.executableURL = Paths.node
-        p.arguments = [Paths.serverDir.appendingPathComponent("src/main.js").path]
+        p.arguments = [Paths.serverDir.appendingPathComponent("src/main.ts").path]
         p.currentDirectoryURL = Paths.serverDir
         p.environment = Paths.nodeEnvironment()
         let stdin = Pipe()

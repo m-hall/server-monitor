@@ -1,7 +1,47 @@
-'use strict';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import type { Matcher } from './api.ts';
 
-const path = require('node:path');
-const { execFile } = require('node:child_process');
+export interface Proc {
+  pid: number;
+  ppid: number;
+  uid: number;
+  user: string;
+  stat: string;
+  flags: string[];
+  cpu: number;
+  rssKb: number;
+  etime: string;
+  started: string;
+  name: string;
+  path: string;
+  command: string;
+}
+
+export interface RunResult {
+  stdout: string;
+  stderr: string;
+  pid: number | undefined;
+  ok: boolean;
+  error?: Error | null;
+}
+
+export type Runner = (cmd: string, args: string[]) => Promise<RunResult>;
+
+export interface Health {
+  online: boolean;
+  stalled: boolean;
+  running: Proc[];
+  detail: string;
+}
+
+export type SignalResult =
+  | { ok: true; pid: number; name: string; signal: 'SIGKILL' | 'SIGTERM' }
+  | { ok: false; error: string };
+
+export type SignalMatchingResult =
+  | { ok: true; signalled: Extract<SignalResult, { ok: true }>[]; skipped: string[] }
+  | { ok: false; error: string };
 
 const SNAPSHOT_TTL_MS = 1500;
 const PORTS_TTL_MS = 10_000;
@@ -17,7 +57,7 @@ const PS_RE =
 // so always run it in the C locale or the output can't be parsed.
 const FIXED_LOCALE_ENV = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 
-function run(cmd, args, timeout = 8000) {
+function run(cmd: string, args: string[], timeout = 8000): Promise<RunResult> {
   return new Promise((resolve) => {
     const child = execFile(cmd, args, { timeout, maxBuffer: 32 * 1024 * 1024, env: FIXED_LOCALE_ENV }, (err, stdout, stderr) => {
       resolve({ stdout: stdout || '', stderr: stderr || '', pid: child.pid, ok: !err, error: err });
@@ -27,7 +67,10 @@ function run(cmd, args, timeout = 8000) {
 
 // Thrown when the process list can't be read; the message is safe to show to the signed-in user.
 class ProcessListError extends Error {
-  constructor(message) {
+  status: number;
+  expose: boolean;
+
+  constructor(message: string) {
     super(message);
     this.name = 'ProcessListError';
     this.status = 500;
@@ -35,21 +78,21 @@ class ProcessListError extends Error {
   }
 }
 
-function flagsFor(stat) {
-  const flags = [];
+function flagsFor(stat: string): string[] {
+  const flags: string[] = [];
   if (stat.startsWith('T')) flags.push('stopped');
   if (stat.startsWith('Z')) flags.push('zombie');
   if (stat.startsWith('U')) flags.push('uninterruptible');
   return flags;
 }
 
-function parsePs(psOut, commandOut) {
-  const commands = new Map();
+function parsePs(psOut: string, commandOut: string): Proc[] {
+  const commands = new Map<number, string>();
   for (const line of commandOut.split('\n')) {
     const m = /^\s*(\d+)\s+(.*)$/.exec(line);
     if (m) commands.set(Number(m[1]), m[2]);
   }
-  const procs = [];
+  const procs: Proc[] = [];
   for (const line of psOut.split('\n')) {
     const m = PS_RE.exec(line);
     if (!m) continue;
@@ -74,9 +117,9 @@ function parsePs(psOut, commandOut) {
   return procs;
 }
 
-function parseLsof(out) {
-  const ports = new Map();
-  let pid = null;
+function parseLsof(out: string): Map<number, number[]> {
+  const ports = new Map<number, number[]>();
+  let pid: number | null = null;
   for (const line of out.split('\n')) {
     if (line[0] === 'p') pid = Number(line.slice(1));
     else if (line[0] === 'n' && pid !== null) {
@@ -92,7 +135,7 @@ function parseLsof(out) {
 }
 
 // Summarises the processes matched by an app's process matcher into a health verdict.
-function processHealth(procs) {
+function processHealth(procs: Proc[]): Health {
   const running = procs.filter((p) => !p.flags.includes('zombie'));
   if (running.length === 0) {
     return {
@@ -114,14 +157,20 @@ function processHealth(procs) {
   };
 }
 
-function matchesProc(proc, matcher) {
+function matchesProc(proc: Proc, matcher: Matcher): boolean {
   if (matcher.name) return proc.name === matcher.name;
   if (matcher.pattern) return proc.command.includes(matcher.pattern);
   return false;
 }
 
 class ProcessTable {
-  constructor({ runner = run } = {}) {
+  runner: Runner;
+  lastLoggedAt: number;
+  cache: { at: number; promise: Promise<Proc[]> } | null;
+  portsCache: { at: number; map: Map<number, number[]> } | null;
+  ancestors: Set<number>;
+
+  constructor({ runner = run }: { runner?: Runner } = {}) {
     this.runner = runner;
     this.lastLoggedAt = 0;
     this.cache = null;
@@ -130,27 +179,27 @@ class ProcessTable {
   }
 
   // Cached for a moment so many viewers and many apps share one `ps` call.
-  snapshot({ fresh = false } = {}) {
+  snapshot({ fresh = false } = {}): Promise<Proc[]> {
     if (!fresh && this.cache && Date.now() - this.cache.at < SNAPSHOT_TTL_MS) return this.cache.promise;
     const promise = this.load();
     this.cache = { at: Date.now(), promise };
     return promise;
   }
 
-  async load() {
+  async load(): Promise<Proc[]> {
     try {
       return await this.read();
     } catch (err) {
       // Logged at most once a minute: the dashboard polls every few seconds.
       if (Date.now() - this.lastLoggedAt > 60_000) {
         this.lastLoggedAt = Date.now();
-        console.error(`${new Date().toISOString()} ${err.message}`);
+        console.error(`${new Date().toISOString()} ${(err as Error).message}`);
       }
       throw err;
     }
   }
 
-  async read() {
+  async read(): Promise<Proc[]> {
     const [a, b] = await Promise.all([
       this.runner('ps', ['-axwwo', 'pid=,ppid=,uid=,user=,stat=,pcpu=,rss=,etime=,lstart=,comm=']),
       this.runner('ps', ['-axwwo', 'pid=,command=']),
@@ -170,7 +219,7 @@ class ProcessTable {
   }
 
   // The monitor and everything above it (the shell or launchd that started it) must stay alive.
-  computeAncestors(procs) {
+  computeAncestors(procs: Proc[]): Set<number> {
     const byPid = new Map(procs.map((p) => [p.pid, p]));
     const set = new Set([process.pid]);
     let cur = byPid.get(process.pid);
@@ -181,12 +230,12 @@ class ProcessTable {
     return set;
   }
 
-  async matching(matcher, { fresh = false } = {}) {
+  async matching(matcher: Matcher, { fresh = false } = {}): Promise<Proc[]> {
     const procs = await this.snapshot({ fresh });
     return procs.filter((p) => !this.ancestors.has(p.pid) && matchesProc(p, matcher));
   }
 
-  async listeningPorts() {
+  async listeningPorts(): Promise<Map<number, number[]>> {
     if (this.portsCache && Date.now() - this.portsCache.at < PORTS_TTL_MS) return this.portsCache.map;
     const { stdout } = await run('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pn']);
     const map = parseLsof(stdout);
@@ -195,15 +244,15 @@ class ProcessTable {
   }
 
   // Why this process may not be signalled from the web UI, or null if it may be.
-  protectionReason(proc) {
-    if (proc.uid !== process.getuid()) return 'belongs to another user';
+  protectionReason(proc: Proc): string | null {
+    if (proc.uid !== process.getuid!()) return 'belongs to another user';
     if (proc.pid <= 1 || this.ancestors.has(proc.pid)) return 'this is the monitor or its parent';
     if (PROTECTED_NAMES.has(proc.name)) return 'protected system process';
     return null;
   }
 
   // `started` is the start time the caller saw; it guards against the pid having been reused.
-  async signal(pid, { force = false, started } = {}) {
+  async signal(pid: number, { force = false, started }: { force?: boolean; started?: string } = {}): Promise<SignalResult> {
     const proc = (await this.snapshot({ fresh: true })).find((p) => p.pid === pid);
     if (!proc) return { ok: false, error: 'Process no longer exists' };
     if (started !== undefined && proc.started !== started) {
@@ -212,26 +261,27 @@ class ProcessTable {
     return this.signalProc(proc, force);
   }
 
-  signalProc(proc, force) {
+  signalProc(proc: Proc, force: boolean): SignalResult {
     const reason = this.protectionReason(proc);
     if (reason) return { ok: false, error: `Refusing to signal ${proc.name} (${proc.pid}): ${reason}` };
     try {
       process.kill(proc.pid, force ? 'SIGKILL' : 'SIGTERM');
     } catch (err) {
-      return { ok: false, error: `Could not signal ${proc.name} (${proc.pid}): ${err.code || err.message}` };
+      return { ok: false, error: `Could not signal ${proc.name} (${proc.pid}): ${(err as NodeJS.ErrnoException).code || (err as Error).message}` };
     }
     this.cache = null;
     return { ok: true, pid: proc.pid, name: proc.name, signal: force ? 'SIGKILL' : 'SIGTERM' };
   }
 
-  async signalMatching(matcher, force) {
+  async signalMatching(matcher: Matcher, force: boolean): Promise<SignalMatchingResult> {
     const procs = (await this.matching(matcher, { fresh: true })).filter((p) => !p.flags.includes('zombie'));
     if (procs.length === 0) return { ok: false, error: 'No matching process is running' };
     const results = procs.map((p) => this.signalProc(p, force));
     const done = results.filter((r) => r.ok);
-    if (done.length === 0) return { ok: false, error: results[0].error };
-    return { ok: true, signalled: done, skipped: results.filter((r) => !r.ok).map((r) => r.error) };
+    const failed = results.filter((r) => !r.ok);
+    if (done.length === 0) return { ok: false, error: failed[0].error };
+    return { ok: true, signalled: done, skipped: failed.map((r) => r.error) };
   }
 }
 
-module.exports = { ProcessTable, ProcessListError, matchesProc, processHealth, parsePs, parseLsof, PROTECTED_NAMES };
+export { ProcessTable, ProcessListError, matchesProc, processHealth, parsePs, parseLsof, PROTECTED_NAMES };

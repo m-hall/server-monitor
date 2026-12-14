@@ -1,16 +1,31 @@
-'use strict';
-
 // A tiny local-only control channel for the macOS menu bar app: plain HTTP over a unix socket.
 // There is no password here on purpose; the socket lives in a 0700 directory and is chmod 0600, so only
 // the same macOS user can reach it, and that user can already do everything the dashboard can.
 
-const fs = require('node:fs');
-const http = require('node:http');
-const path = require('node:path');
-const { version } = require('../package.json');
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import pkg from '../package.json' with { type: 'json' };
+import type { AppManager } from './apps.ts';
+import type { ServerSettings, ConfigStore } from './config.ts';
+import type { Tls } from './cert.ts';
 
-function createControlServer({ manager, settings, store, tls, needsSetup = () => false }) {
-  const send = (res, status, body) => {
+const { version } = pkg;
+
+export interface ControlServer {
+  server: http.Server;
+  listen(file: string): Promise<void>;
+  close(): void;
+}
+
+function createControlServer({ manager, settings, store, tls, needsSetup = () => false }: {
+  manager: AppManager;
+  settings: ServerSettings;
+  store: ConfigStore;
+  tls: Tls;
+  needsSetup?: () => boolean;
+}): ControlServer {
+  const send = (res: http.ServerResponse, status: number, body: unknown) => {
     const payload = JSON.stringify(body);
     res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) });
     res.end(payload);
@@ -18,7 +33,7 @@ function createControlServer({ manager, settings, store, tls, needsSetup = () =>
 
   const server = http.createServer(async (req, res) => {
     try {
-      const url = new URL(req.url, 'http://localhost');
+      const url = new URL(req.url!, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/status') {
         const apps = await manager.status({ affectingStatus: true }); // the rest are for the dashboard only
         return send(res, 200, {
@@ -43,10 +58,10 @@ function createControlServer({ manager, settings, store, tls, needsSetup = () =>
     }
   });
 
-  let socketPath = null;
+  let socketPath: string | null = null;
   return {
     server,
-    listen(file) {
+    listen(file: string): Promise<void> {
       socketPath = file;
       fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
       fs.rmSync(file, { force: true }); // stale socket from a crashed run
@@ -65,4 +80,4 @@ function createControlServer({ manager, settings, store, tls, needsSetup = () =>
   };
 }
 
-module.exports = { createControlServer };
+export { createControlServer };

@@ -1,25 +1,36 @@
-'use strict';
-
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const https = require('node:https');
-const os = require('node:os');
-const path = require('node:path');
-const { ConfigStore } = require('../src/config');
-const { hashPassword, loadUser } = require('../src/auth');
-const { loadTlsCredentials } = require('../src/cert');
-const { createServer, isLoopback } = require('../src/server');
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { ConfigStore } from '../src/config.ts';
+import { hashPassword, loadUser } from '../src/auth.ts';
+import { loadTlsCredentials } from '../src/cert.ts';
+import { createServer, isLoopback } from '../src/server.ts';
 
 const TOKEN = 'setup-token-abc123';
 const PASSWORD = 'a-long-test-password';
 const NEW_PASSWORD = 'another-long-password!';
 
-function request(port, method, urlPath, { form, json, headers = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    let payload;
-    const h = { ...headers };
-    if (form) { payload = new URLSearchParams(form).toString(); h['Content-Type'] = 'application/x-www-form-urlencoded'; }
+interface Response {
+  status: number;
+  headers: Record<string, any>;
+  text: string;
+  json: any;
+}
+
+function request(
+  port: number,
+  method: string,
+  urlPath: string,
+  { form, json, headers = {} }: { form?: Record<string, string | undefined>; json?: object; headers?: Record<string, string> } = {},
+) {
+  return new Promise<Response>((resolve, reject) => {
+    let payload: string | undefined;
+    const h: Record<string, string | number> = { ...headers };
+    if (form) { payload = new URLSearchParams(form as Record<string, string>).toString(); h['Content-Type'] = 'application/x-www-form-urlencoded'; }
     if (json) { payload = JSON.stringify(json); h['Content-Type'] = 'application/json'; }
     if (payload !== undefined) h['Content-Length'] = Buffer.byteLength(payload);
     const req = https.request({ host: '127.0.0.1', port, method, path: urlPath, rejectUnauthorized: false, headers: h }, (res) => {
@@ -28,7 +39,7 @@ function request(port, method, urlPath, { form, json, headers = {} } = {}) {
       res.on('end', () => {
         let body = null;
         try { body = JSON.parse(text); } catch { /* not json */ }
-        resolve({ status: res.statusCode, headers: res.headers, text, json: body });
+        resolve({ status: res.statusCode!, headers: res.headers, text, json: body });
       });
     });
     req.on('error', reject);
@@ -36,7 +47,7 @@ function request(port, method, urlPath, { form, json, headers = {} } = {}) {
   });
 }
 
-async function boot(t, { withUser = false, setupToken = null } = {}) {
+async function boot(t: TestContext, { withUser = false, setupToken = null }: { withUser?: boolean; setupToken?: string | null } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-acct-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
@@ -45,14 +56,14 @@ async function boot(t, { withUser = false, setupToken = null } = {}) {
   const dataDir = store.config.server.dataDir;
   const user = withUser ? { username: 'mia', passwordHash: await hashPassword(PASSWORD) } : null;
   const srv = createServer({ store, user, setupToken, tls: loadTlsCredentials(store.config.server.tls, dataDir) });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
-  return { srv, port: srv.address().port, dataDir };
+  return { srv, port: (srv.address() as import('node:net').AddressInfo).port, dataDir };
 }
 
-const cookieOf = (res) => res.headers['set-cookie'][0].split(';')[0];
+const cookieOf = (res: Response) => res.headers['set-cookie'][0].split(';')[0];
 
-async function signIn(port, password = PASSWORD) {
+async function signIn(port: number, password = PASSWORD) {
   const res = await request(port, 'POST', '/api/login', { json: { username: 'mia', password } });
   assert.equal(res.status, 200);
   return { cookie: cookieOf(res), csrf: res.json.csrf };
@@ -77,13 +88,13 @@ test('setup mode: only the setup page is reachable until a login exists', async 
 });
 
 test('the pages are forms a browser and password manager recognise', () => {
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'setup.html'), 'utf8');
+  const html = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'setup.html'), 'utf8');
   assert.match(html, /<form[^>]*method="post"[^>]*action="\/setup"/);
   assert.match(html, /name="username"[^>]*autocomplete="username"/s);
   assert.equal((html.match(/autocomplete="new-password"/g) || []).length, 2); // password + repeat
   assert.match(html, /type="password"[^>]*autocomplete="new-password"/s);
 
-  const account = fs.readFileSync(path.join(__dirname, '..', 'public', 'account.html'), 'utf8');
+  const account = fs.readFileSync(path.join(import.meta.dirname, '..', 'public', 'account.html'), 'utf8');
   assert.match(account, /<form[^>]*method="post"[^>]*action="\/account"/);
   assert.match(account, /autocomplete="current-password"/);
   assert.equal((account.match(/autocomplete="new-password"/g) || []).length, 2);
@@ -124,7 +135,7 @@ test('setup: loopback check', () => {
 
 test('setup: validation errors go back to the form with the token kept in the fragment', async (t) => {
   const { srv, port } = await boot(t, { setupToken: TOKEN });
-  const cases = [
+  const cases: [Record<string, string>, string][] = [
     [{ username: '  ', password: PASSWORD, confirm: PASSWORD }, 'username'],
     [{ username: 'mia', password: 'short', confirm: 'short' }, 'short'],
     [{ username: 'mia', password: PASSWORD, confirm: PASSWORD + 'x' }, 'mismatch'],
@@ -146,8 +157,8 @@ test('setup: creating the login signs you in, is single use, and persists', asyn
   assert.equal(srv.needsSetup(), false);
 
   const saved = loadUser(dataDir);
-  assert.equal(saved.username, 'mia'); // trimmed
-  assert.match(saved.passwordHash, /^scrypt\$/);
+  assert.equal(saved!.username, 'mia'); // trimmed
+  assert.match(saved!.passwordHash, /^scrypt\$/);
   assert.equal(fs.statSync(path.join(dataDir, 'users.json')).mode & 0o777, 0o600);
 
   // already signed in via the cookie it set
@@ -158,7 +169,7 @@ test('setup: creating the login signs you in, is single use, and persists', asyn
   assert.equal(page.headers.location, '/');
   const replay = await request(port, 'POST', '/setup', { form: { token: TOKEN, username: 'evil', password: NEW_PASSWORD, confirm: NEW_PASSWORD } });
   assert.equal(replay.headers.location, '/');
-  assert.equal(loadUser(dataDir).username, 'mia');
+  assert.equal(loadUser(dataDir)!.username, 'mia');
   // and the normal login works with what was just created
   await signIn(port);
 });
@@ -179,7 +190,7 @@ test('account: change password and username, signing out other devices', async (
   const b = await signIn(port); // a second device
 
   const base = { csrf: a.csrf, username: 'mia2', current: PASSWORD, password: NEW_PASSWORD, confirm: NEW_PASSWORD };
-  const post = (form, cookie = a.cookie) => request(port, 'POST', '/account', { form, headers: { Cookie: cookie } });
+  const post = (form: Record<string, string | undefined>, cookie = a.cookie) => request(port, 'POST', '/account', { form, headers: { Cookie: cookie } });
 
   // refused: no session, missing/wrong CSRF, wrong current password
   assert.equal((await request(port, 'POST', '/account', { form: base })).headers.location, '/');
@@ -196,7 +207,7 @@ test('account: change password and username, signing out other devices', async (
   const ok = await post(base);
   assert.equal(ok.status, 303);
   assert.equal(ok.headers.location, '/account?ok=1');
-  assert.equal(loadUser(dataDir).username, 'mia2');
+  assert.equal(loadUser(dataDir)!.username, 'mia2');
 
   // this session survives, the other device is signed out
   assert.equal((await request(port, 'GET', '/api/apps', { headers: { Cookie: a.cookie } })).status, 200);
@@ -229,7 +240,7 @@ test('the pages are served, and the account page needs no special route handling
 // which made the real setup page answer "Bad Request" while curl-based tests (no Origin header at all) passed.
 test('browsers can submit the setup form: real browser headers are accepted, hostile ones are not', async (t) => {
   const form = { token: TOKEN, username: 'mia', password: PASSWORD, confirm: PASSWORD };
-  const attempt = async (headers) => {
+  const attempt = async (headers: Record<string, string>) => {
     const { port, srv } = await boot(t, { setupToken: TOKEN });
     const res = await request(port, 'POST', '/setup', { form, headers });
     return { res, created: !srv.needsSetup() };

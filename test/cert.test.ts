@@ -1,14 +1,13 @@
-'use strict';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadTlsCredentials, subjectAltNames, validDnsName } from '../src/cert.ts';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { loadTlsCredentials, subjectAltNames, validDnsName } = require('../src/cert');
-
-const tmpdir = (t) => {
+const tmpdir = (t: TestContext) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cert-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
@@ -30,7 +29,8 @@ test('subject alternative names: what is included and what is left out', () => {
     lo0: [{ family: 'IPv4', address: '127.0.0.1', internal: true }, { family: 'IPv6', address: '::1', internal: true }],
     en0: [{ family: 'IPv4', address: '192.168.1.20', internal: false }, { family: 'IPv6', address: 'fe80::1%en0', internal: false }],
   };
-  const names = (hostname, extra = []) => subjectAltNames(extra, { hostname, interfaces }).split(',');
+  // only the fields the code looks at
+  const names = (hostname: string, extra: string[] = []) => subjectAltNames(extra, { hostname, interfaces: interfaces as never }).split(',');
 
   assert.deepEqual(names('mia-pro5.local'), ['DNS:localhost', 'IP:127.0.0.1', 'IP:::1', 'DNS:mia-pro5.local', 'IP:192.168.1.20']);
   // a bad hostname is simply left out (and never breaks creation); the essentials are always there
@@ -38,9 +38,9 @@ test('subject alternative names: what is included and what is left out', () => {
     assert.deepEqual(names(bad), ['DNS:localhost', 'IP:127.0.0.1', 'IP:::1', 'IP:192.168.1.20'], JSON.stringify(bad));
   }
   // user-supplied extras: valid ones in, invalid ones skipped with a warning
-  const warnings = [];
+  const warnings: string[] = [];
   const realWarn = console.warn;
-  console.warn = (m) => warnings.push(m);
+  console.warn = (m: string) => warnings.push(m);
   try {
     assert.deepEqual(names('h.local', ['dashboard.example.com', '10.0.0.5', 'bad name', '']).slice(-2), ['DNS:dashboard.example.com', 'IP:10.0.0.5']);
   } finally { console.warn = realWarn; }
@@ -61,7 +61,7 @@ for (const [label, hostname] of [
     const dir = tmpdir(t);
     const realLog = console.log;
     console.log = () => {};
-    let creds;
+    let creds!: ReturnType<typeof loadTlsCredentials>;
     try { creds = loadTlsCredentials(empty, dir, { hostname }); } finally { console.log = realLog; }
 
     assert.equal(creds.selfSigned, true);
@@ -69,7 +69,7 @@ for (const [label, hostname] of [
     assert.equal(cert.subject, 'CN=Server Monitor');
     assert.equal(cert.checkHost('localhost'), 'localhost', 'valid for https://localhost');
     assert.equal(cert.checkIP('127.0.0.1'), '127.0.0.1', 'valid for https://127.0.0.1');
-    assert.ok(new Date(cert.validTo) - Date.now() > 800 * 24 * 3600 * 1000, 'valid for over two years');
+    assert.ok(new Date(cert.validTo).getTime() - Date.now() > 800 * 24 * 3600 * 1000, 'valid for over two years');
     if (/^[A-Za-z0-9.-]+$/.test(hostname) && hostname.length <= 63 && hostname) assert.equal(cert.checkHost(hostname), hostname);
     // and it's genuinely usable: the private key matches the certificate
     assert.ok(cert.checkPrivateKey(crypto.createPrivateKey(creds.key)));
@@ -95,7 +95,7 @@ test('when openssl fails, the error says what openssl said', (t) => {
   fs.writeFileSync(fake, '#!/bin/sh\necho "Generating a key" >&2\necho "req: Unknown option: -nodes" >&2\necho "req: use -help for summary" >&2\nexit 1\n', { mode: 0o755 });
   assert.throws(
     () => loadTlsCredentials(empty, path.join(dir, 'data'), { openssl: fake }),
-    (err) => /Could not create the dashboard's certificate/.test(err.message)
+    (err: Error) => /Could not create the dashboard's certificate/.test(err.message)
       && err.message.includes('req: Unknown option: -nodes')
       && err.message.includes('req: use -help for summary'),
   );

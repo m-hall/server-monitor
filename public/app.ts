@@ -1,25 +1,41 @@
-'use strict';
+import type { AppStatus, Features, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
-const $ = (id) => document.getElementById(id);
+// Every element looked up here is in index.html; say what kind it is where it matters (a dialog, a form, an input).
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-const state = {
+type Tab = 'services' | 'processes';
+
+// An error from api(): `status` is the HTTP status, absent when the server could not be reached at all.
+type ApiError = Error & { status?: number };
+
+const state: {
+  csrf: string | null;
+  features: Features;
+  tab: Tab;
+  apps: AppStatus[];
+  rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
+  procs: ProcessRow[];
+  expanded: Set<string>;
+  editingId: string | null;
+  pollMs: number;
+} = {
   csrf: null,
   features: { killScope: 'any', canEdit: true },
   tab: 'services',
   apps: [],
-  rawApps: new Map(), // id -> stored definition, for the editor
+  rawApps: new Map(),
   procs: [],
   expanded: new Set(),
   editingId: null,
   pollMs: DEFAULT_POLL_MS,
 };
-let timer = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
 
 // ---------- helpers ----------
 
-async function api(path, { method = 'GET', body } = {}) {
-  const headers = {};
+async function api(path: string, { method = 'GET', body }: { method?: string; body?: unknown } = {}): Promise<any> {
+  const headers: Record<string, string> = {};
   if (method !== 'GET') {
     headers['Content-Type'] = 'application/json';
     if (state.csrf) headers['X-CSRF-Token'] = state.csrf;
@@ -32,36 +48,36 @@ async function api(path, { method = 'GET', body } = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && path !== '/api/login') showLogin();
-  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || `Request failed (${res.status})`), { status: res.status }) as ApiError;
   return data;
 }
 
-function el(tag, className, text) {
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-function button(label, className, onClick) {
+function button(label: string, className: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', className, label);
   b.type = 'button';
   b.addEventListener('click', onClick);
   return b;
 }
 
-function banner(message) {
+function banner(message?: string): void {
   $('banner').textContent = message || '';
   $('banner').hidden = !message;
 }
 
-function formatMem(kb) {
+function formatMem(kb: number): string {
   if (kb >= 1024 * 1024) return `${(kb / 1024 / 1024).toFixed(1)} GB`;
   return `${Math.round(kb / 1024)} MB`;
 }
 
 // ps etime: [[dd-]hh:]mm:ss
-function formatUptime(etime) {
+function formatUptime(etime: string): string {
   const m = /^(?:(?:(\d+)-)?(\d+):)?(\d+):(\d+)$/.exec(etime);
   if (!m) return etime;
   const [d, h, min, s] = [m[1] || 0, m[2] || 0, m[3], m[4]].map(Number);
@@ -71,22 +87,22 @@ function formatUptime(etime) {
   return `${s}s`;
 }
 
-function stateLabel(p) {
+function stateLabel(p: Pick<ProcessSummary, 'flags' | 'stat'>): string {
   if (p.flags.length) return p.flags.join(', ');
   const c = p.stat[0];
-  return { R: 'running', S: 'sleeping', I: 'idle' }[c] || p.stat;
+  return ({ R: 'running', S: 'sleeping', I: 'idle' } as Record<string, string>)[c] || p.stat;
 }
 
-function shellQuote(s) {
+function shellQuote(s: string): string {
   return `'${s.replace(/'/g, "'\\''")}'`;
 }
 
-function slugify(name) {
+function slugify(name: string): string {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
   return slug || 'service';
 }
 
-function uniqueId(base) {
+function uniqueId(base: string): string {
   const taken = new Set(state.apps.map((a) => a.id));
   if (!taken.has(base)) return base;
   let i = 2;
@@ -101,8 +117,8 @@ function showLogin() {
   state.csrf = null;
   $('dashboard').hidden = true;
   $('login').hidden = false;
-  $('login-form').elements.password.value = '';
-  if ($('editor').open) $('editor').close();
+  ($<HTMLFormElement>('login-form').elements.namedItem('password') as HTMLInputElement).value = '';
+  if ($<HTMLDialogElement>('editor').open) $<HTMLDialogElement>('editor').close();
 }
 
 function showDashboard() {
@@ -113,44 +129,45 @@ function showDashboard() {
   selectTab(state.tab);
 }
 
-function selectTab(tab) {
+function selectTab(tab: Tab): void {
   state.tab = tab;
-  for (const name of ['services', 'processes']) {
+  for (const name of ['services', 'processes'] as const) {
     $(`view-${name}`).hidden = name !== tab;
     $(`tab-${name}`).setAttribute('aria-selected', String(name === tab));
   }
   refresh();
 }
 
-async function refresh() {
+async function refresh(): Promise<void> {
   clearTimeout(timer);
   try {
     if (state.tab === 'services') {
       const [{ apps, pollSeconds }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
       state.apps = apps;
       if (pollSeconds) state.pollMs = pollSeconds * 1000; // changed in Settings, here or on another device
-      state.rawApps = new Map(config.apps.map((a) => [a.id, a]));
+      state.rawApps = new Map((config.apps as StoredApp[]).map((a) => [a.id, a]));
       renderServices();
     } else {
-      state.procs = (await api(`/api/processes${$('proc-mine').checked ? '' : '?all=1'}`)).processes;
+      state.procs = (await api(`/api/processes${$<HTMLInputElement>('proc-mine').checked ? '' : '?all=1'}`)).processes;
       renderProcesses();
     }
     $('updated').textContent = `Updated ${new Date().toLocaleTimeString()}`;
     banner('');
   } catch (err) {
-    if (err.status !== 401) banner(err.status ? err.message : `Cannot reach the server: ${err.message}`);
+    const { status, message } = err as ApiError;
+    if (status !== 401) banner(status ? message : `Cannot reach the server: ${message}`);
   }
   if (!$('dashboard').hidden) timer = setTimeout(refresh, state.pollMs);
 }
 
 // ---------- services ----------
 
-function renderServices() {
+function renderServices(): void {
   $('empty').hidden = state.apps.length > 0;
   $('apps').replaceChildren(...state.apps.map(serviceCard));
 }
 
-function serviceCard(app) {
+function serviceCard(app: AppStatus): HTMLLIElement {
   const li = el('li', `card app ${app.status}`);
   const info = el('div', 'info');
   info.append(el('div', 'name', app.name));
@@ -160,7 +177,7 @@ function serviceCard(app) {
   if (!app.affectsStatus) {
     const badge = el('span', 'badge', 'dashboard only');
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
-    info.querySelector('.name').append(' ', badge);
+    info.querySelector('.name')!.append(' ', badge);
   }
 
   const right = el('div');
@@ -186,7 +203,7 @@ function serviceCard(app) {
   return li;
 }
 
-function serviceDetails(app, quitAllowed) {
+function serviceDetails(app: AppStatus, quitAllowed: boolean): HTMLDivElement {
   const box = el('div', 'details');
   if (app.processes.length === 0) {
     box.append(el('div', 'sub', 'No running process is associated with this service.'));
@@ -208,17 +225,17 @@ function serviceDetails(app, quitAllowed) {
   return box;
 }
 
-async function startApp(app) {
+async function startApp(app: AppStatus): Promise<void> {
   try {
     await api(`/api/apps/${encodeURIComponent(app.id)}/start`, { method: 'POST', body: {} });
     banner('');
   } catch (err) {
-    banner(`Could not start ${app.name}: ${err.message}`);
+    banner(`Could not start ${app.name}: ${(err as Error).message}`);
   }
   refresh();
 }
 
-async function quitApp(app, force) {
+async function quitApp(app: AppStatus, force: boolean): Promise<void> {
   const verb = force ? 'Force quit (SIGKILL)' : 'Quit (SIGTERM)';
   const extra = force ? '\n\nThe process is killed immediately and cannot save its work.' : '';
   if (!confirm(`${verb} all processes of "${app.name}"?${extra}`)) return;
@@ -226,17 +243,17 @@ async function quitApp(app, force) {
     await api(`/api/apps/${encodeURIComponent(app.id)}/quit`, { method: 'POST', body: { force } });
     banner('');
   } catch (err) {
-    banner(`Could not quit ${app.name}: ${err.message}`);
+    banner(`Could not quit ${app.name}: ${(err as Error).message}`);
   }
   refresh();
 }
 
 // ---------- processes ----------
 
-function renderProcesses() {
-  const q = $('proc-filter').value.trim().toLowerCase();
-  const sort = $('proc-sort').value;
-  const sorters = {
+function renderProcesses(): void {
+  const q = $<HTMLInputElement>('proc-filter').value.trim().toLowerCase();
+  const sort = $<HTMLSelectElement>('proc-sort').value;
+  const sorters: Record<string, (a: ProcessRow, b: ProcessRow) => number> = {
     cpu: (a, b) => b.cpu - a.cpu,
     mem: (a, b) => b.rssKb - a.rssKb,
     name: (a, b) => a.name.localeCompare(b.name),
@@ -251,7 +268,7 @@ function renderProcesses() {
   $('proc-rows').replaceChildren(...shown.map(processRow));
 }
 
-function processRow(p) {
+function processRow(p: ProcessRow): HTMLTableRowElement {
   const tr = el('tr');
   const name = el('td');
   name.append(document.createTextNode(p.name));
@@ -280,7 +297,7 @@ function processRow(p) {
   return tr;
 }
 
-async function quitProcess(p, force) {
+async function quitProcess(p: ProcessRow, force: boolean): Promise<void> {
   const verb = force ? 'Force quit (SIGKILL)' : 'Quit (SIGTERM)';
   const extra = force ? '\n\nIt is killed immediately and cannot save its work.' : '';
   if (!confirm(`${verb} ${p.name} (pid ${p.pid})?${extra}`)) return;
@@ -288,15 +305,15 @@ async function quitProcess(p, force) {
     await api(`/api/processes/${p.pid}/quit`, { method: 'POST', body: { force, started: p.started } });
     banner('');
   } catch (err) {
-    banner(`Could not quit ${p.name}: ${err.message}`);
+    banner(`Could not quit ${p.name}: ${(err as Error).message}`);
   }
   refresh();
 }
 
 // Pre-fills the editor from a running process.
-function monitorProcess(p) {
+function monitorProcess(p: ProcessRow): void {
   const bundle = /^(.*?\.app)\//.exec(p.command);
-  const prefill = {
+  const prefill: StoredApp = {
     id: uniqueId(slugify(p.name)),
     name: p.name,
     check: p.ports.length
@@ -310,27 +327,49 @@ function monitorProcess(p) {
 
 // ---------- editor ----------
 
-const form = () => $('editor-form');
-const fields = () => form().elements; // form.name / form.id are the <form>'s own attributes, so always go through .elements
-
-function syncEditorGroups() {
-  const type = fields().checkType.value;
-  for (const group of form().querySelectorAll('[data-for]')) group.hidden = group.dataset.for !== type;
-  for (const group of form().querySelectorAll('[data-for-not]')) group.hidden = group.dataset.forNot === type;
+// The controls of the add/edit form, by their `name` in index.html.
+interface EditorFields {
+  name: HTMLInputElement;
+  id: HTMLInputElement;
+  description: HTMLInputElement;
+  checkType: HTMLSelectElement;
+  checkMatchBy: HTMLSelectElement;
+  checkMatchValue: HTMLInputElement;
+  host: HTMLInputElement;
+  port: HTMLInputElement;
+  url: HTMLInputElement;
+  expectStatus: HTMLInputElement;
+  insecure: HTMLInputElement;
+  procMatchBy: HTMLSelectElement;
+  procMatchValue: HTMLInputElement;
+  start: HTMLTextAreaElement;
+  cwd: HTMLInputElement;
+  startGraceSeconds: HTMLInputElement;
+  affectsStatus: HTMLInputElement;
+  password: HTMLInputElement;
 }
 
-function setMatcher(f, prefix, matcher) {
+const form = () => $<HTMLFormElement>('editor-form');
+const fields = () => form().elements as unknown as EditorFields; // form.name / form.id are the <form>'s own attributes, so always go through .elements
+
+function syncEditorGroups(): void {
+  const type = fields().checkType.value;
+  for (const group of form().querySelectorAll<HTMLElement>('[data-for]')) group.hidden = group.dataset.for !== type;
+  for (const group of form().querySelectorAll<HTMLElement>('[data-for-not]')) group.hidden = group.dataset.forNot === type;
+}
+
+function setMatcher(f: EditorFields, prefix: 'check' | 'proc', matcher: Matcher | undefined): void {
   f[`${prefix}MatchBy`].value = matcher && matcher.pattern ? 'pattern' : 'name';
   f[`${prefix}MatchValue`].value = matcher ? matcher.name || matcher.pattern || '' : '';
 }
 
-function openEditor(app, prefill, hint) {
+function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint?: string): void {
   const f = fields();
   const isNew = !app;
-  const src = app || prefill || { check: { type: 'process' } };
-  state.editingId = isNew ? null : app.id;
+  const src: StoredApp = app || prefill || { id: '', name: '', check: { type: 'process' } };
+  state.editingId = app ? app.id : null;
   form().reset();
-  $('editor-title').textContent = isNew ? 'Add service' : `Edit ${app.name}`;
+  $('editor-title').textContent = app ? `Edit ${app.name}` : 'Add service';
   $('editor-hint').textContent = hint || '';
   $('editor-hint').hidden = !hint;
   $('editor-error').textContent = '';
@@ -343,30 +382,30 @@ function openEditor(app, prefill, hint) {
   f.checkType.value = src.check.type;
   setMatcher(f, 'check', src.check);
   f.host.value = src.check.host && src.check.host !== '127.0.0.1' ? src.check.host : '';
-  f.port.value = src.check.port || '';
+  f.port.value = String(src.check.port || '');
   f.url.value = src.check.url || '';
-  f.expectStatus.value = src.check.expectStatus || '';
+  f.expectStatus.value = String(src.check.expectStatus || '');
   f.insecure.checked = Boolean(src.check.insecure);
   setMatcher(f, 'proc', src.process);
   f.start.value = src.start || '';
   f.cwd.value = src.cwd || '';
-  f.startGraceSeconds.value = src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds;
+  f.startGraceSeconds.value = String(src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds);
   f.affectsStatus.checked = src.affectsStatus !== false;
   syncEditorGroups();
-  $('editor').showModal();
+  $<HTMLDialogElement>('editor').showModal();
   (isNew ? f.name : f.password).focus();
 }
 
-function matcherFrom(f, prefix) {
+function matcherFrom(f: EditorFields, prefix: 'check' | 'proc'): Matcher | undefined {
   const value = f[`${prefix}MatchValue`].value.trim();
   if (!value) return undefined;
   return { [f[`${prefix}MatchBy`].value]: value };
 }
 
-function appFromForm() {
+function appFromForm(): StoredApp {
   const f = fields();
-  const type = f.checkType.value;
-  let check;
+  const type = f.checkType.value as StoredApp['check']['type'];
+  let check: StoredApp['check'];
   if (type === 'process') {
     check = { type, ...(matcherFrom(f, 'check') || {}) };
   } else if (type === 'port') {
@@ -376,7 +415,7 @@ function appFromForm() {
     if (f.expectStatus.value) check.expectStatus = Number(f.expectStatus.value);
     if (f.insecure.checked) check.insecure = true;
   }
-  const app = {
+  const app: StoredApp = {
     id: f.id.value.trim(),
     name: f.name.value.trim(),
     description: f.description.value.trim() || undefined,
@@ -396,7 +435,7 @@ fields().name.addEventListener('input', () => {
   if (state.editingId === null && !id.dataset.touched) id.value = uniqueId(slugify(name.value));
 });
 fields().id.addEventListener('input', () => { fields().id.dataset.touched = '1'; });
-$('editor-cancel').addEventListener('click', () => $('editor').close());
+$('editor-cancel').addEventListener('click', () => $<HTMLDialogElement>('editor').close());
 
 form().addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -405,53 +444,57 @@ form().addEventListener('submit', async (e) => {
   const app = appFromForm();
   try {
     await api(`/api/config/apps/${encodeURIComponent(app.id)}`, { method: 'PUT', body: { app, password: f.password.value } });
-    $('editor').close();
+    $<HTMLDialogElement>('editor').close();
     refresh();
   } catch (err) {
-    $('editor-error').textContent = err.message;
+    $('editor-error').textContent = (err as Error).message;
   }
 });
 
 $('editor-delete').addEventListener('click', async () => {
-  const id = state.editingId;
+  const id = state.editingId!;
   if (!confirm(`Stop monitoring "${id}"? This only removes it from the list; the program itself is not touched.`)) return;
   try {
     await api(`/api/config/apps/${encodeURIComponent(id)}`, { method: 'DELETE', body: { password: fields().password.value } });
     state.expanded.delete(id);
-    $('editor').close();
+    $<HTMLDialogElement>('editor').close();
     refresh();
   } catch (err) {
-    $('editor-error').textContent = err.message;
+    $('editor-error').textContent = (err as Error).message;
   }
 });
 
-$('editor').addEventListener('close', () => {
+$<HTMLDialogElement>('editor').addEventListener('close', () => {
   fields().password.value = ''; // never leave the password sitting in the DOM
   delete fields().id.dataset.touched;
 });
 
 // ---------- settings ----------
 
-const settingsForm = () => $('settings-form').elements;
+const settingsForm = () => $<HTMLFormElement>('settings-form').elements as unknown as {
+  dashboardSeconds: HTMLInputElement;
+  menuBarSeconds: HTMLInputElement;
+  password: HTMLInputElement;
+};
 
 async function openSettings() {
   $('settings-error').textContent = '';
   try {
     const { polling } = await api('/api/config');
-    settingsForm().dashboardSeconds.value = polling.dashboardSeconds;
-    settingsForm().menuBarSeconds.value = polling.menuBarSeconds;
+    settingsForm().dashboardSeconds.value = String(polling.dashboardSeconds);
+    settingsForm().menuBarSeconds.value = String(polling.menuBarSeconds);
   } catch (err) {
-    banner(`Could not load settings: ${err.message}`);
+    banner(`Could not load settings: ${(err as Error).message}`);
     return;
   }
-  $('settings-dialog').showModal();
+  $<HTMLDialogElement>('settings-dialog').showModal();
   settingsForm().dashboardSeconds.focus();
 }
 
 $('settings').addEventListener('click', openSettings);
-$('settings-cancel').addEventListener('click', () => $('settings-dialog').close());
-$('settings-dialog').addEventListener('close', () => { settingsForm().password.value = ''; });
-$('settings-form').addEventListener('submit', async (e) => {
+$('settings-cancel').addEventListener('click', () => $<HTMLDialogElement>('settings-dialog').close());
+$<HTMLDialogElement>('settings-dialog').addEventListener('close', () => { settingsForm().password.value = ''; });
+$<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = settingsForm();
   $('settings-error').textContent = '';
@@ -464,10 +507,10 @@ $('settings-form').addEventListener('submit', async (e) => {
       },
     });
     state.pollMs = polling.dashboardSeconds * 1000;
-    $('settings-dialog').close();
+    $<HTMLDialogElement>('settings-dialog').close();
     refresh(); // restarts the timer at the new rate
   } catch (err) {
-    $('settings-error').textContent = err.message;
+    $('settings-error').textContent = (err as Error).message;
   }
 });
 
@@ -476,13 +519,13 @@ $('settings-form').addEventListener('submit', async (e) => {
 $('add-service').addEventListener('click', () => openEditor(null));
 $('tab-services').addEventListener('click', () => selectTab('services'));
 $('tab-processes').addEventListener('click', () => selectTab('processes'));
-$('proc-filter').addEventListener('input', renderProcesses);
-$('proc-sort').addEventListener('change', renderProcesses);
-$('proc-mine').addEventListener('change', refresh);
+$<HTMLInputElement>('proc-filter').addEventListener('input', renderProcesses);
+$<HTMLSelectElement>('proc-sort').addEventListener('change', renderProcesses);
+$<HTMLInputElement>('proc-mine').addEventListener('change', refresh);
 
-$('login-form').addEventListener('submit', async (e) => {
+$<HTMLFormElement>('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const f = e.target.elements;
+  const f = (e.target as HTMLFormElement).elements as unknown as { username: HTMLInputElement; password: HTMLInputElement };
   $('login-error').textContent = '';
   try {
     const data = await api('/api/login', {
@@ -493,7 +536,7 @@ $('login-form').addEventListener('submit', async (e) => {
     state.features = data.features;
     showDashboard();
   } catch (err) {
-    $('login-error').textContent = err.message;
+    $('login-error').textContent = (err as Error).message;
   }
 });
 

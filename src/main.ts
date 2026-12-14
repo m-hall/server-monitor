@@ -1,17 +1,16 @@
-'use strict';
-
-const path = require('node:path');
-const { ConfigStore } = require('./config');
-const { loadUser } = require('./auth');
-const { loadTlsCredentials } = require('./cert');
-const { createServer } = require('./server');
-const { createControlServer } = require('./control');
+import path from 'node:path';
+import { ConfigStore } from './config.ts';
+import { loadUser } from './auth.ts';
+import { loadTlsCredentials } from './cert.ts';
+import { createServer } from './server.ts';
+import { createControlServer } from './control.ts';
+import type { ControlServer } from './control.ts';
 
 // Exit codes the macOS app understands.
 const EXIT_NO_LOGIN = 1;
 const EXIT_PORT_IN_USE = 3;
 
-function main() {
+function main(): void {
   const store = new ConfigStore(process.env.MONITOR_CONFIG || undefined);
   const { config } = store;
   const user = loadUser(config.server.dataDir);
@@ -26,7 +25,7 @@ function main() {
   const server = createServer({ store, user, tls, setupToken });
   const { host, port } = config.server;
 
-  let control = null;
+  let control: ControlServer | null = null;
   let stopping = false;
   const shutdown = () => {
     if (stopping) return;
@@ -37,7 +36,7 @@ function main() {
     setTimeout(() => process.exit(0), 2000).unref();
   };
 
-  server.on('error', (err) => {
+  server.on('error', (err: NodeJS.ErrnoException) => {
     if (err.code === 'EADDRINUSE') {
       console.error(`Port ${port} is already in use. Is another copy of Server Monitor running?`);
       process.exit(EXIT_PORT_IN_USE);
@@ -59,7 +58,7 @@ function main() {
         await control.listen(process.env.MONITOR_CONTROL_SOCKET);
         console.log(`Control socket: ${process.env.MONITOR_CONTROL_SOCKET}`);
       } catch (err) {
-        console.error(`Could not open control socket: ${err.message}`);
+        console.error(`Could not open control socket: ${(err as Error).message}`);
       }
     }
   });

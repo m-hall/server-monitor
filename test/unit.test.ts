@@ -1,21 +1,23 @@
-'use strict';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { normalize, ConfigStore } from '../src/config.ts';
+import { AppManager } from '../src/apps.ts';
+import { runCheck } from '../src/checks.ts';
+import { ProcessTable, ProcessListError, processHealth, parsePs, parseLsof } from '../src/procs.ts';
+import type { Proc } from '../src/procs.ts';
+import { hashPassword, verifyPassword, LoginThrottle, SessionStore } from '../src/auth.ts';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const net = require('node:net');
-const http = require('node:http');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { normalize, ConfigStore } = require('../src/config');
-const { AppManager } = require('../src/apps');
-const { runCheck } = require('../src/checks');
-const { ProcessTable, ProcessListError, processHealth, parsePs, parseLsof } = require('../src/procs');
-const { hashPassword, verifyPassword, LoginThrottle, SessionStore } = require('../src/auth');
-
-const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const listen = (server: net.Server) => new Promise<number>((r) => server.listen(0, '127.0.0.1', () => r((server.address() as net.AddressInfo).port)));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// the tests give the process table and the app manager only the parts of a process they look at
+const asProc = (p: object) => p as Proc;
+const fakeProcs = { matching: async () => [] } as unknown as ProcessTable;
 const uniqueArg = () => String(100000 + Math.floor(Math.random() * 900000));
 
 function spawnSleeper() {
@@ -123,9 +125,9 @@ test('affectsStatus is kept in the file only when it is switched off', () => {
 });
 
 test('apps that do not affect the status are only checked when everything is asked for', async (t) => {
-  let hits = { counted: 0, dashboard: 0 };
+  const hits: Record<string, number> = { counted: 0, dashboard: 0 };
   const server = http.createServer((req, res) => {
-    hits[req.url.slice(1)] += 1;
+    hits[req.url!.slice(1)] += 1;
     res.end('ok');
   });
   const port = await listen(server);
@@ -139,7 +141,7 @@ test('apps that do not affect the status are only checked when everything is ask
       { id: 'dashboard', name: 'Dashboard', affectsStatus: false, check: { type: 'http', url: `http://127.0.0.1:${port}/dashboard` } },
     ],
   }));
-  const manager = new AppManager(new ConfigStore(file), { matching: async () => [] }, dir);
+  const manager = new AppManager(new ConfigStore(file), fakeProcs, dir);
 
   // what the menu bar app asks for, over and over in the background
   const background = await manager.status({ affectingStatus: true });
@@ -156,7 +158,7 @@ test('status results are reused only for as long as the poll rates make sensible
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
   try {
     const store = new ConfigStore(path.join(dir, 'config.json'));
-    const manager = new AppManager(store, { matching: async () => [] }, dir);
+    const manager = new AppManager(store, fakeProcs, dir);
     assert.equal(manager.cacheMs(), 1500); // defaults: half of the quicker (3s) interval
     store.setPolling({ dashboardSeconds: 1, menuBarSeconds: 30 });
     assert.equal(manager.cacheMs(), 500); // a 1s poll isn't answered from a 2s old result
@@ -205,7 +207,7 @@ test('parsePs / parseLsof handle spaces in names and padded dates', () => {
 });
 
 test('processHealth', () => {
-  const p = (pid, flags = []) => ({ pid, flags });
+  const p = (pid: number, flags: string[] = []) => asProc({ pid, flags });
   assert.equal(processHealth([]).online, false);
   assert.match(processHealth([p(1, ['zombie'])]).detail, /zombie/);
   assert.equal(processHealth([p(1, ['stopped'])]).stalled, true);
@@ -230,30 +232,30 @@ test('process table finds, protects and signals real processes', async () => {
 
     // Protection rules
     const all = await table.snapshot();
-    assert.match(table.protectionReason(all.find((p) => p.pid === 1)), /another user/);
-    assert.match(table.protectionReason(all.find((p) => p.pid === process.pid) || { pid: process.pid, uid: process.getuid(), name: 'node' }), /monitor/);
-    assert.match(table.protectionReason({ pid: 99999, uid: process.getuid(), name: 'loginwindow' }), /protected/);
+    assert.match(table.protectionReason(all.find((p) => p.pid === 1)!)!, /another user/);
+    assert.match(table.protectionReason(all.find((p) => p.pid === process.pid) || asProc({ pid: process.pid, uid: process.getuid!(), name: 'node' }))!, /monitor/);
+    assert.match(table.protectionReason(asProc({ pid: 99999, uid: process.getuid!(), name: 'loginwindow' }))!, /protected/);
     assert.equal(table.protectionReason(found[0]), null);
 
     // pid-reuse guard: wrong start time is refused and nothing is killed
-    const refused = await table.signal(child.pid, { force: true, started: 'Mon Jan 1 00:00:00 1990' });
-    assert.equal(refused.ok, false);
+    const refused = await table.signal(child.pid!, { force: true, started: 'Mon Jan 1 00:00:00 1990' });
+    assert.ok(!refused.ok);
     assert.match(refused.error, /different process/);
     assert.equal(child.exitCode, null);
 
     // A stopped process is reported as stalled
-    process.kill(child.pid, 'SIGSTOP');
+    process.kill(child.pid!, 'SIGSTOP');
     await sleep(150);
     const stopped = processHealth(await table.matching({ pattern: `sleep ${arg}` }, { fresh: true }));
     assert.equal(stopped.stalled, true);
 
     // SIGTERM can't be handled by `sleep`, so it dies; but a stopped process only dies on SIGKILL
-    const killed = await table.signal(child.pid, { force: true, started: found[0].started });
-    assert.equal(killed.ok, true);
+    const killed = await table.signal(child.pid!, { force: true, started: found[0].started });
+    assert.ok(killed.ok);
     assert.equal(killed.signal, 'SIGKILL');
-    await new Promise((r) => (child.exitCode !== null || child.signalCode ? r() : child.once('exit', r)));
+    await new Promise((r) => (child.exitCode !== null || child.signalCode ? r(undefined) : child.once('exit', r)));
     assert.equal(child.signalCode, 'SIGKILL');
-    assert.equal((await table.signal(child.pid, {})).ok, false); // already gone
+    assert.equal((await table.signal(child.pid!, {})).ok, false); // already gone
   } finally {
     child.kill('SIGKILL');
   }
@@ -296,7 +298,8 @@ test('process list works whatever locale the monitor was started in', async () =
     for (const locale of ['en_CA.UTF-8', 'fr_CA.UTF-8', 'de_DE.UTF-8', 'ja_JP.UTF-8']) {
       process.env.LC_ALL = locale;
       process.env.LANG = locale;
-      const { ProcessTable: Fresh } = (delete require.cache[require.resolve('../src/procs')], require('../src/procs'));
+      // a new copy of the module for each locale: it reads the environment once, when it is loaded
+      const { ProcessTable: Fresh } = (await import(new URL(`../src/procs.ts?${locale}`, import.meta.url).href)) as typeof import('../src/procs.ts');
       const procs = await new Fresh().snapshot();
       assert.ok(procs.length > 10, `${locale}: parsed ${procs.length} processes`);
       assert.ok(procs.some((p) => p.pid === process.pid), `${locale}: sees itself`);
@@ -306,13 +309,12 @@ test('process list works whatever locale the monitor was started in', async () =
       if (v === undefined) delete process.env[k];
       else process.env[k] = v;
     }
-    delete require.cache[require.resolve('../src/procs')];
   }
 });
 
 test('process table reports unreadable ps output instead of returning an empty list', async () => {
   const garbage = new ProcessTable({ runner: async () => ({ stdout: 'lun. 14 déc. nonsense\n', stderr: '', pid: 0, ok: true }) });
-  await assert.rejects(garbage.snapshot(), (err) => err instanceof ProcessListError && /unrecognised ps output \(first line: lun\. 14/.test(err.message));
+  await assert.rejects(garbage.snapshot(), (err: Error) => err instanceof ProcessListError && /unrecognised ps output \(first line: lun\. 14/.test(err.message));
 
   const broken = new ProcessTable({ runner: async () => ({ stdout: '', stderr: 'ps: Operation not permitted\n', pid: 0, ok: false }) });
   await assert.rejects(broken.snapshot(), /ps failed \(ps: Operation not permitted\)/);

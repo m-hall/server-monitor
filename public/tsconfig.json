@@ -1,0 +1,12 @@
+{
+  // The browser scripts: checked against the DOM, not Node. The server strips their types when it serves them.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": [],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "moduleDetection": "force"
+  },
+  "include": ["."]
+}

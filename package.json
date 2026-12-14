@@ -3,18 +3,24 @@
   "version": "1.1.0",
   "description": "HTTPS dashboard that monitors apps on this Mac and lets you start them remotely.",
   "private": true,
-  "main": "src/server.js",
+  "main": "src/server.ts",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/main.js",
-    "set-password": "node bin/set-password.js",
+    "start": "node src/main.ts",
+    "set-password": "node bin/set-password.ts",
     "test": "node --test --test-timeout=60000 test/",
     "app:build": "macos/build.sh",
     "app:install": "macos/build.sh --install",
     "test:macos": "macos/test.sh",
     "app:reset": "macos/reset.sh",
-    "app:dmg": "macos/make-dmg.sh"
+    "app:dmg": "macos/make-dmg.sh",
+    "typecheck": "tsc && tsc -p public"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
   }
 }

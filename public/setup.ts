@@ -1,12 +1,12 @@
-'use strict';
-
 // The app opens this page as /setup#t=<one-time token>&u=<suggested username>. The token lives in the URL
 // fragment, which the browser never sends to any server or logs; it goes back only inside the form POST.
 const params = new URLSearchParams(location.hash.slice(1));
-const form = document.getElementById('setup-form');
-const error = document.getElementById('error');
+// Every element looked up here is in setup.html.
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const form = $('setup-form');
+const error = $('error');
 
-const MESSAGES = {
+const MESSAGES: Record<string, string> = {
   username: 'Enter a username (up to 100 characters, no line breaks).',
   short: 'The password must be at least 12 characters.',
   long: 'The password is too long (1024 characters at most).',
@@ -17,12 +17,13 @@ const MESSAGES = {
 
 const token = params.get('t');
 if (token) {
-  document.getElementById('token').value = token;
-  const username = document.getElementById('username');
-  if (!username.value && params.get('u')) username.value = params.get('u');
+  $<HTMLInputElement>('token').value = token;
+  const username = $<HTMLInputElement>('username');
+  const suggested = params.get('u');
+  if (!username.value && suggested) username.value = suggested;
 } else {
   error.textContent = 'Open this page from the Server Monitor menu bar icon: choose “Create Login…”.';
-  document.getElementById('submit').disabled = true;
+  $<HTMLButtonElement>('submit').disabled = true;
 }
 
 const code = new URLSearchParams(location.search).get('e');

@@ -44,6 +44,14 @@ jobs:
           echo "hostname: $(hostname) (${#HOSTNAME} characters)"
           for o in $(type -ap openssl); do echo "$o -> $("$o" version)"; done
 
+      # The only npm packages are the TypeScript compiler and Node's types, used for this check; the server itself has
+      # no dependencies. Node runs the .ts files as they are, so the tests below don't depend on this.
+      - name: Install the type checker
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
       - name: Server and API tests
         run: npm test
 

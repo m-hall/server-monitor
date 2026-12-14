@@ -1,14 +1,25 @@
-'use strict';
-
-const fs = require('node:fs');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { runCheck } = require('./checks');
-const { processHealth, ProcessListError } = require('./procs');
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { runCheck } from './checks.ts';
+import type { AppStatus, LastStart, Matcher, ProcessSummary, Status } from './api.ts';
+import type { App, ConfigStore } from './config.ts';
+import { processHealth, ProcessListError } from './procs.ts';
+import type { Proc, ProcessTable, SignalMatchingResult } from './procs.ts';
 
 const MAX_CACHE_MS = 2000;
 
-function summarize(p) {
+interface StartState {
+  startedAt: number;
+  lastStart: LastStart;
+}
+
+// The outcome of a start or quit request: `code` is the HTTP status the dashboard answers with.
+type Failure = { ok: false; code: number; error: string };
+export type StartResult = Failure | { ok: true; code: 202 };
+export type QuitResult = Failure | ({ ok: true; code: 200 } & Extract<SignalMatchingResult, { ok: true }>);
+
+function summarize(p: Proc): ProcessSummary {
   return {
     pid: p.pid,
     name: p.name,
@@ -22,7 +33,13 @@ function summarize(p) {
 }
 
 class AppManager {
-  constructor(store, procs, dataDir) {
+  store: ConfigStore;
+  procs: ProcessTable;
+  logDir: string;
+  state: Map<string, StartState>;
+  cache: Map<string, { at: number; promise: Promise<AppStatus> }>;
+
+  constructor(store: ConfigStore, procs: ProcessTable, dataDir: string) {
     this.store = store; // ConfigStore: apps can change at runtime
     this.procs = procs;
     this.logDir = path.join(dataDir, 'logs');
@@ -30,29 +47,29 @@ class AppManager {
     this.cache = new Map(); // id -> { at, promise }; per app, so asking for only some apps never leaves the others missing
   }
 
-  get(id) {
+  get(id: string): App | undefined {
     return this.store.apps.find((a) => a.id === id);
   }
 
-  invalidate() {
+  invalidate(): void {
     this.cache.clear();
   }
 
   // Every app's status, or with `{ affectingStatus: true }` only the apps ticked "affects status". The menu bar app
   // polls in the background and asks for just those, so the others are checked only when the dashboard asks.
-  async status({ affectingStatus = false } = {}) {
+  async status({ affectingStatus = false } = {}): Promise<AppStatus[]> {
     const apps = this.store.apps.filter((app) => !affectingStatus || app.affectsStatus);
     return Promise.all(apps.map((app) => this.cachedStatusOf(app)));
   }
 
   // Long enough that the dashboard and the menu bar polling at about the same moment share one check, short enough
   // that it never hides a fast poll rate: half the quicker of the two intervals, at most 2 seconds.
-  cacheMs() {
+  cacheMs(): number {
     const { dashboardSeconds, menuBarSeconds } = this.store.polling;
     return Math.min(MAX_CACHE_MS, Math.min(dashboardSeconds, menuBarSeconds) * 500);
   }
 
-  cachedStatusOf(app) {
+  cachedStatusOf(app: App): Promise<AppStatus> {
     const hit = this.cache.get(app.id);
     if (hit && Date.now() - hit.at < this.cacheMs()) return hit.promise;
     const promise = this.statusOf(app);
@@ -60,20 +77,20 @@ class AppManager {
     return promise;
   }
 
-  matcherFor(app) {
+  matcherFor(app: App): Matcher | null {
     return app.check.type === 'process' ? app.check : app.process;
   }
 
-  async statusOf(app) {
+  async statusOf(app: App): Promise<AppStatus> {
     const matcher = this.matcherFor(app);
-    let procs = [];
-    let procError = null;
+    let procs: Proc[] = [];
+    let procError: string | null = null;
     if (matcher) {
       try {
         procs = await this.procs.matching(matcher);
       } catch (err) {
         if (!(err instanceof ProcessListError)) throw err;
-        procError = err.message;
+        procError = (err as Error).message;
       }
     }
     // A process check can't be evaluated without the process list; say so rather than claiming "offline".
@@ -85,17 +102,17 @@ class AppManager {
     }
     const health = processHealth(procs);
 
-    let online;
-    let detail;
+    let online: boolean;
+    let detail: string;
     if (app.check.type === 'process') {
       ({ online, detail } = health);
     } else {
       ({ online, detail } = await runCheck(app.check));
     }
 
-    const st = this.state.get(app.id) || {};
-    const inGrace = st.startedAt && Date.now() - st.startedAt < app.startGraceSeconds * 1000 && !st.lastStart?.failed;
-    let status;
+    const st = this.state.get(app.id);
+    const inGrace = st && Date.now() - st.startedAt < app.startGraceSeconds * 1000 && !st.lastStart.failed;
+    let status: Status;
     if (online) status = 'online';
     else if (inGrace) status = 'starting';
     // The process is there but isn't doing its job: this is what you'd force quit.
@@ -113,13 +130,13 @@ class AppManager {
       canStart: Boolean(app.start),
       canQuit: health.running.length > 0,
       processes: health.running.slice(0, 10).map(summarize),
-      lastStart: st.lastStart || null,
+      lastStart: st?.lastStart || null,
       checkedAt: Date.now(),
     };
   }
 
   // Quits every process matching the app's process matcher. Gracefully (SIGTERM) or forcibly (SIGKILL).
-  async quit(id, force) {
+  async quit(id: string, force: boolean): Promise<QuitResult> {
     const app = this.get(id);
     if (!app) return { ok: false, code: 404, error: 'Unknown app' };
     const matcher = this.matcherFor(app);
@@ -130,12 +147,12 @@ class AppManager {
     this.invalidate();
     if (!result.ok) return { ok: false, code: 409, error: result.error };
     this.state.delete(id); // no longer "starting"
-    return { ok: true, code: 200, ...result };
+    return { code: 200, ...result };
   }
 
   // Runs the configured start command. Only the app id comes from the client; the command is
   // always the one stored in config.json.
-  async start(id) {
+  async start(id: string): Promise<StartResult> {
     const app = this.get(id);
     if (!app) return { ok: false, code: 404, error: 'Unknown app' };
     if (!app.start) return { ok: false, code: 400, error: 'No start command configured for this app' };
@@ -153,7 +170,7 @@ class AppManager {
     const fd = fs.openSync(logPath, 'a', 0o600);
     fs.writeSync(fd, `\n--- ${new Date().toISOString()} starting: ${app.start}\n`);
 
-    const st = { startedAt: Date.now(), lastStart: { at: Date.now(), failed: false, message: 'Start requested' } };
+    const st: StartState = { startedAt: Date.now(), lastStart: { at: Date.now(), failed: false, message: 'Start requested' } };
     this.state.set(id, st);
 
     try {
@@ -185,4 +202,4 @@ class AppManager {
   }
 }
 
-module.exports = { AppManager };
+export { AppManager };

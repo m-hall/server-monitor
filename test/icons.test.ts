@@ -1,23 +1,21 @@
-'use strict';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import zlib from 'node:zlib';
+import { ConfigStore } from '../src/config.ts';
+import { loadTlsCredentials } from '../src/cert.ts';
+import { createServer } from '../src/server.ts';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const https = require('node:https');
-const os = require('node:os');
-const path = require('node:path');
-const zlib = require('node:zlib');
-const { ConfigStore } = require('../src/config');
-const { loadTlsCredentials } = require('../src/cert');
-const { createServer } = require('../src/server');
-
-const PUBLIC = path.join(__dirname, '..', 'public');
-const MENUBAR = path.join(__dirname, '..', 'macos', 'Resources');
+const PUBLIC = path.join(import.meta.dirname, '..', 'public');
+const MENUBAR = path.join(import.meta.dirname, '..', 'macos', 'Resources');
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const read = (name) => fs.readFileSync(path.join(PUBLIC, name));
+const read = (name: string) => fs.readFileSync(path.join(PUBLIC, name));
 
 // width, height and colour type from a PNG's IHDR chunk
-function pngInfo(buf) {
+function pngInfo(buf: Buffer) {
   assert.equal(buf.subarray(0, 8).compare(PNG_SIGNATURE), 0, 'is a PNG');
   assert.equal(buf.toString('ascii', 12, 16), 'IHDR');
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), colorType: buf[25] };
@@ -48,7 +46,7 @@ test('favicon files are valid and the right size', () => {
 });
 
 // pixels of an 8-bit RGBA PNG (the only kind the icon script writes), with the row filters undone
-function decodePng(buf) {
+function decodePng(buf: Buffer) {
   const { width, height, colorType } = pngInfo(buf);
   assert.equal(colorType, 6, 'RGBA');
   assert.equal(buf[24], 8, '8 bits per channel');
@@ -110,10 +108,10 @@ test('every page links the favicon, and the links point at real files', () => {
   }
 });
 
-function get(port, urlPath) {
-  return new Promise((resolve, reject) => {
+function get(port: number, urlPath: string) {
+  return new Promise<{ status: number | undefined; headers: import('node:http').IncomingHttpHeaders; body: Buffer }>((resolve, reject) => {
     https.get({ host: '127.0.0.1', port, path: urlPath, rejectUnauthorized: false }, (res) => {
-      const chunks = [];
+      const chunks: Buffer[] = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     }).on('error', reject);
@@ -128,9 +126,9 @@ test('the server delivers the icons (binary-exact, cacheable) to visitors who ar
   const store = new ConfigStore(file);
   // setup mode (no login yet) is the harshest case: the setup page needs its favicon before anyone can sign in
   const srv = createServer({ store, user: null, setupToken: 'tok', tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
-  const { port } = srv.address();
+  const { port } = srv.address() as import('node:net').AddressInfo;
 
   const expected = [
     ['/favicon.ico', 'favicon.ico', 'image/x-icon'],
@@ -142,7 +140,7 @@ test('the server delivers the icons (binary-exact, cacheable) to visitors who ar
     assert.equal(res.status, 200, url);
     assert.equal(res.headers['content-type'], type, url);
     assert.equal(res.body.compare(read(name)), 0, `${url} is served byte for byte`);
-    assert.match(res.headers['cache-control'], /public, max-age=\d+/, `${url} is cacheable`);
+    assert.match(res.headers['cache-control']!, /public, max-age=\d+/, `${url} is cacheable`);
     assert.equal(res.headers['x-content-type-options'], 'nosniff');
   }
   // pages stay uncached (they carry per-session state); only the icons are cacheable

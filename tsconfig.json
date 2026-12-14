@@ -1,0 +1,21 @@
+{
+  // Type-check only: Node runs the .ts files directly (it strips the types), so nothing is ever compiled.
+  "compilerOptions": {
+    "noEmit": true,
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "strict": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    // what Node's type stripping can run: no enums, namespaces or parameter properties
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "bin", "test"]
+}

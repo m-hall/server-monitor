@@ -1,19 +1,42 @@
-'use strict';
-
-const fs = require('node:fs');
-const https = require('node:https');
-const path = require('node:path');
-const {
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import { stripTypeScriptTypes } from 'node:module';
+import path from 'node:path';
+import {
   Authenticator, SessionStore, LoginThrottle, hashPassword, saveUser, safeEqual, validateNewLogin,
-} = require('./auth');
-const { AppManager } = require('./apps');
-const { ProcessTable, matchesProc } = require('./procs');
+} from './auth.ts';
+import type { Session, User } from './auth.ts';
+import type { Features, ProcessRow } from './api.ts';
+import { AppManager } from './apps.ts';
+import type { Tls } from './cert.ts';
+import type { ConfigStore } from './config.ts';
+import { ProcessTable, matchesProc } from './procs.ts';
 
-const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
+// A request body: untrusted, so every field is checked before it is used.
+type Json = Record<string, any>;
+
+interface StaticFile {
+  type: string;
+  body: Buffer | string;
+  cache: boolean;
+}
+
+interface SendOptions {
+  type?: string;
+  headers?: http.OutgoingHttpHeaders;
+}
+
+export interface MonitorServer extends https.Server {
+  manager: AppManager; // used by the local control socket (src/control.ts)
+  needsSetup(): boolean;
+}
+
+const PUBLIC_DIR = path.resolve(import.meta.dirname, '..', 'public');
 const COOKIE = '__Host-session'; // requires Secure + Path=/ + no Domain
 const MAX_BODY = 8192;
 
-const TYPES = {
+const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -25,20 +48,38 @@ const TYPES = {
 // The icons never change between releases, and every page asks for them, so let browsers keep them for a day.
 const CACHEABLE = new Set(['.png', '.ico', '.svg']);
 
-function loadStatic() {
-  const files = new Map();
-  for (const name of fs.readdirSync(PUBLIC_DIR)) {
-    const type = TYPES[path.extname(name)];
-    if (type) files.set(`/${name}`, { type, body: fs.readFileSync(path.join(PUBLIC_DIR, name)), cache: CACHEABLE.has(path.extname(name)) });
+// The pages' scripts are written in TypeScript, but browsers need JavaScript: strip the types once, as the files are
+// loaded. (It leaves every line where it was, so errors in the browser's console still point at the right place.)
+function toJavaScript(source: string): string {
+  // Node still calls this function experimental and says so on stderr; saying so at every start helps nobody.
+  const emitWarning = process.emitWarning;
+  process.emitWarning = () => {};
+  try {
+    return stripTypeScriptTypes(source);
+  } finally {
+    process.emitWarning = emitWarning;
   }
-  files.set('/', files.get('/index.html'));
-  files.set('/setup', files.get('/setup.html'));
-  files.set('/account', files.get('/account.html'));
+}
+
+function loadStatic(): Map<string, StaticFile> {
+  const files = new Map<string, StaticFile>();
+  for (const name of fs.readdirSync(PUBLIC_DIR)) {
+    const ext = path.extname(name);
+    const file = path.join(PUBLIC_DIR, name);
+    if (ext === '.ts') {
+      files.set(`/${name.slice(0, -3)}.js`, { type: TYPES['.js'], body: toJavaScript(fs.readFileSync(file, 'utf8')), cache: false });
+    } else if (TYPES[ext]) {
+      files.set(`/${name}`, { type: TYPES[ext], body: fs.readFileSync(file), cache: CACHEABLE.has(ext) });
+    }
+  }
+  files.set('/', files.get('/index.html')!);
+  files.set('/setup', files.get('/setup.html')!);
+  files.set('/account', files.get('/account.html')!);
   return files;
 }
 
-function parseCookies(header) {
-  const out = {};
+function parseCookies(header: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
   for (const part of String(header || '').split(';')) {
     const i = part.indexOf('=');
     if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
@@ -46,10 +87,10 @@ function parseCookies(header) {
   return out;
 }
 
-function readBody(req) {
+function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let size = 0;
-    const chunks = [];
+    const chunks: Buffer[] = [];
     req.on('data', (c) => {
       size += c.length;
       if (size > MAX_BODY) {
@@ -62,7 +103,7 @@ function readBody(req) {
   });
 }
 
-async function readJson(req) {
+async function readJson(req: http.IncomingMessage): Promise<Json> {
   const text = await readBody(req);
   try {
     return JSON.parse(text || '{}');
@@ -73,11 +114,11 @@ async function readJson(req) {
 
 // Browsers submit real <form>s as application/x-www-form-urlencoded; the setup/account pages use real form
 // submissions (not fetch) so the browser and the system's password manager recognise them and offer to save.
-async function readForm(req) {
+async function readForm(req: http.IncomingMessage): Promise<Record<string, string>> {
   return Object.fromEntries(new URLSearchParams(await readBody(req)));
 }
 
-const isLoopback = (addr) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr);
+const isLoopback = (addr: string | undefined): boolean => addr !== undefined && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(addr);
 
 const ID = '([a-z0-9][a-z0-9_-]{0,63})';
 const ROUTES = {
@@ -90,23 +131,29 @@ const ROUTES = {
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
 // create-login form, protected by `setupToken` (known only to the app that launched us) and open to this Mac only.
-function createServer({ store, user, tls, procs = new ProcessTable(), setupToken: initialSetupToken = null }) {
+function createServer({ store, user, tls, procs = new ProcessTable(), setupToken: initialSetupToken = null }: {
+  store: ConfigStore;
+  user: User | null;
+  tls: Tls;
+  procs?: ProcessTable;
+  setupToken?: string | null;
+}): MonitorServer {
   const { server: settings } = store.config;
   const statics = loadStatic();
   const auth = new Authenticator(user);
-  let setupToken = initialSetupToken;
+  let setupToken: string | null = initialSetupToken;
   const sessions = new SessionStore(settings.sessionHours * 3600_000);
   const throttle = new LoginThrottle();
   const manager = new AppManager(store, procs, settings.dataDir);
   // HSTS would make a self-signed cert impossible to click through, so only send it with a real one.
   const hsts = !tls.selfSigned;
-  const features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit };
+  const features: Features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit };
 
   const stamp = () => new Date().toISOString();
 
-  function send(res, status, body, extra = {}) {
+  function send(res: http.ServerResponse, status: number, body: unknown, extra: SendOptions = {}): void {
     const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
-    const payload = isJson ? JSON.stringify(body) : body;
+    const payload = isJson ? JSON.stringify(body) : (body as string | Buffer);
     res.writeHead(status, {
       'Content-Type': isJson ? 'application/json; charset=utf-8' : extra.type,
       'Cache-Control': 'no-store',
@@ -125,15 +172,15 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
     res.end(payload);
   }
 
-  function cookieHeader(value, maxAge) {
+  function cookieHeader(value: string, maxAge: number): string {
     return `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
   }
 
-  const isJsonRequest = (req) => String(req.headers['content-type'] || '').startsWith('application/json');
+  const isJsonRequest = (req: http.IncomingMessage) => String(req.headers['content-type'] || '').startsWith('application/json');
   // Is this request from one of our own pages? Browsers add Sec-Fetch-Site themselves and pages can't forge or
   // strip it, so it wins when present ("same-site" is rejected: another app on localhost:3000 is same-site but
   // not us). Otherwise fall back to Origin, where a literal "null" (sandboxed iframes) is never accepted.
-  const sameOrigin = (req) => {
+  const sameOrigin = (req: http.IncomingMessage): boolean => {
     const site = req.headers['sec-fetch-site'];
     if (site) return site === 'same-origin';
     const { origin } = req.headers;
@@ -141,26 +188,26 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
   };
 
   // State-changing requests must be JSON, same-origin, and carry the per-session CSRF token.
-  function csrfOk(req, session) {
-    return isJsonRequest(req) && sameOrigin(req) && Boolean(session) && req.headers['x-csrf-token'] === session.csrf;
+  function csrfOk(req: http.IncomingMessage, session: Session | null): boolean {
+    return isJsonRequest(req) && sameOrigin(req) && session !== null && req.headers['x-csrf-token'] === session.csrf;
   }
 
-  function redirect(res, location, headers = {}) {
+  function redirect(res: http.ServerResponse, location: string, headers: http.OutgoingHttpHeaders = {}): void {
     send(res, 303, '', { type: 'text/plain; charset=utf-8', headers: { Location: location, ...headers } });
   }
 
-  const isFormRequest = (req) => String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded');
+  const isFormRequest = (req: http.IncomingMessage) => String(req.headers['content-type'] || '').startsWith('application/x-www-form-urlencoded');
 
   // The first login. Reached by a real form POST from /setup.
-  async function handleSetup(req, res, url) {
+  async function handleSetup(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     if (auth.user) return redirect(res, '/');
     if (req.method === 'GET' || req.method === 'HEAD') {
-      const page = statics.get('/setup.html');
+      const page = statics.get('/setup.html')!;
       return send(res, 200, page.body, { type: page.type });
     }
     if (req.method !== 'POST') return send(res, 405, 'Method not allowed', { type: 'text/plain; charset=utf-8' });
 
-    const ip = req.socket.remoteAddress;
+    const ip = req.socket.remoteAddress ?? 'unknown';
     if (!setupToken || !isLoopback(ip)) {
       return send(res, 403, 'Setup is only available on this Mac, from the Server Monitor app.', { type: 'text/plain; charset=utf-8' });
     }
@@ -174,7 +221,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       return redirect(res, '/setup?e=token');
     }
     // Back to the form on a mistake: the token is re-attached (as a fragment, which never reaches any server).
-    const again = (code) => redirect(res, `/setup?e=${code}#t=${encodeURIComponent(setupToken)}`);
+    const again = (code: string) => redirect(res, `/setup?e=${code}#t=${encodeURIComponent(setupToken!)}`);
     const username = String(form.username || '').trim();
     const password = String(form.password || '');
     const problem = validateNewLogin(username, password, String(form.confirm || ''));
@@ -192,8 +239,8 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
   }
 
   // Changing the password/username from the account page (a real form, so password managers offer to update).
-  async function handleAccountPost(req, res, session, token) {
-    const ip = req.socket.remoteAddress;
+  async function handleAccountPost(req: http.IncomingMessage, res: http.ServerResponse, session: Session | null, token: string): Promise<void> {
+    const ip = req.socket.remoteAddress ?? 'unknown';
     if (!session) return redirect(res, '/');
     if (!isFormRequest(req) || !sameOrigin(req)) return send(res, 400, 'Bad request', { type: 'text/plain; charset=utf-8' });
     const form = await readForm(req);
@@ -201,7 +248,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       return send(res, 403, 'Bad CSRF token', { type: 'text/plain; charset=utf-8' });
     }
     if (throttle.retryAfterMs(ip) > 0) return redirect(res, '/account?e=locked');
-    if (!(await auth.check(auth.user.username, String(form.current || '').slice(0, 1025)))) {
+    if (!(await auth.check(auth.user!.username, String(form.current || '').slice(0, 1025)))) {
       throttle.fail(ip);
       console.warn(`${stamp()} wrong current password on account change from ${ip}`);
       return redirect(res, '/account?e=wrong');
@@ -222,13 +269,13 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
 
   // Re-asks for the password before changing what the monitor will run. Shares the login lockout,
   // so a stolen session cookie can't be used to guess the password either.
-  async function confirmPassword(res, ip, password) {
+  async function confirmPassword(res: http.ServerResponse, ip: string, password: unknown): Promise<boolean> {
     const wait = throttle.retryAfterMs(ip);
     if (wait > 0) {
       send(res, 429, { error: 'Too many attempts. Try again later.' }, { headers: { 'Retry-After': String(Math.ceil(wait / 1000)) } });
       return false;
     }
-    const ok = typeof password === 'string' && password.length <= 1024 && (await auth.check(auth.user.username, password));
+    const ok = typeof password === 'string' && password.length <= 1024 && (await auth.check(auth.user!.username, password));
     if (!ok) {
       throttle.fail(ip);
       console.warn(`${stamp()} wrong password on config change from ${ip}`);
@@ -239,9 +286,9 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
     return true;
   }
 
-  async function listProcesses(showAll) {
+  async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
     const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
-    const uid = process.getuid();
+    const uid = process.getuid!();
     const apps = store.apps;
     return all
       .filter((p) => showAll || p.uid === uid)
@@ -273,8 +320,8 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       });
   }
 
-  async function handleApi(req, res, url) {
-    const ip = req.socket.remoteAddress;
+  async function handleApi(req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<void> {
+    const ip = req.socket.remoteAddress ?? 'unknown';
     const token = parseCookies(req.headers.cookie)[COOKIE];
     const session = sessions.get(token);
 
@@ -325,7 +372,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
     }
 
     // Everything below changes state.
-    if (!['POST', 'PUT', 'DELETE'].includes(req.method)) return send(res, 405, { error: 'Method not allowed' });
+    if (!['POST', 'PUT', 'DELETE'].includes(req.method!)) return send(res, 405, { error: 'Method not allowed' });
     if (!csrfOk(req, session)) return send(res, 403, { error: 'Bad request origin or CSRF token' });
 
     if (req.method === 'POST' && url.pathname === '/api/logout') {
@@ -333,7 +380,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       return send(res, 200, { ok: true }, { headers: { 'Set-Cookie': cookieHeader('', 0) } });
     }
 
-    let m;
+    let m: RegExpExecArray | null;
     if (req.method === 'POST' && (m = ROUTES.appStart.exec(url.pathname))) {
       const result = await manager.start(m[1]);
       if (result.ok) console.log(`${stamp()} start "${m[1]}" requested by ${session.username} from ${ip}`);
@@ -373,7 +420,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
         console.log(`${stamp()} poll rates set to dashboard ${polling.dashboardSeconds}s, menu bar ${polling.menuBarSeconds}s by ${session.username} from ${ip}`);
         return send(res, 200, { polling });
       } catch (err) {
-        return send(res, 400, { error: err.message.replace(/^config: /, '') });
+        return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
       }
     }
 
@@ -393,7 +440,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
         manager.invalidate();
         return send(res, 200, { ok: true });
       } catch (err) {
-        return send(res, 400, { error: err.message.replace(/^config: /, '') });
+        return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
       }
     }
     return send(res, 404, { error: 'Not found' });
@@ -403,9 +450,9 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
     { cert: tls.cert, key: tls.key, minVersion: 'TLSv1.2' },
     async (req, res) => {
       try {
-        const url = new URL(req.url, 'https://placeholder');
+        const url = new URL(req.url!, 'https://placeholder');
         if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
-        if (url.pathname === '/setup') return await handleSetup(req, res, url);
+        if (url.pathname === '/setup') return await handleSetup(req, res);
         if (!auth.user && (url.pathname === '/' || url.pathname === '/index.html')) return redirect(res, '/setup');
         if (url.pathname === '/account' && req.method === 'POST') {
           const token = parseCookies(req.headers.cookie)[COOKIE];
@@ -415,18 +462,17 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
         if (!file) return send(res, 404, 'Not found', { type: 'text/plain; charset=utf-8' });
         return send(res, 200, file.body, { type: file.type, headers: file.cache ? { 'Cache-Control': 'public, max-age=86400' } : {} });
       } catch (err) {
-        const status = err.status || 500;
-        if (status === 500 && !err.expose) console.error(err);
-        if (!res.headersSent) send(res, status, { error: status === 500 && !err.expose ? 'Internal error' : err.message });
+        const e = err as Error & { status?: number; expose?: boolean };
+        const status = e.status || 500;
+        if (status === 500 && !e.expose) console.error(err);
+        if (!res.headersSent) send(res, status, { error: status === 500 && !e.expose ? 'Internal error' : e.message });
       }
     },
   );
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
   server.on('close', () => clearInterval(sessions.sweeper));
-  server.manager = manager; // used by the local control socket (src/control.js)
-  server.needsSetup = () => !auth.user;
-  return server;
+  return Object.assign(server, { manager, needsSetup: () => !auth.user });
 }
 
-module.exports = { createServer, isLoopback };
+export { createServer, isLoopback };

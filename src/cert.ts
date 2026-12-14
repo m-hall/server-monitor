@@ -1,10 +1,8 @@
-'use strict';
-
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const net = require('node:net');
-const { execFileSync } = require('node:child_process');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import net from 'node:net';
+import { execFileSync } from 'node:child_process';
 
 // The subject is only a label: browsers match the alternative names. Putting the machine's hostname here made
 // certificate creation fail outright on machines with a very long (over 64 characters), empty or odd hostname.
@@ -15,9 +13,12 @@ const SUBJECT = '/CN=Server Monitor';
 // breaking certificate creation.
 const DNS_LABEL = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?';
 const DNS_NAME = new RegExp(`^${DNS_LABEL}(?:\\.${DNS_LABEL})*$`);
-const validDnsName = (name) => typeof name === 'string' && name.length <= 253 && DNS_NAME.test(name);
+const validDnsName = (name: unknown): boolean => typeof name === 'string' && name.length <= 253 && DNS_NAME.test(name);
 
-function subjectAltNames(extra = [], { hostname = os.hostname(), interfaces = os.networkInterfaces() } = {}) {
+function subjectAltNames(
+  extra: string[] = [],
+  { hostname = os.hostname(), interfaces = os.networkInterfaces() }: { hostname?: string; interfaces?: NodeJS.Dict<os.NetworkInterfaceInfo[]> } = {},
+): string {
   const names = new Set(['localhost', '127.0.0.1', '::1']);
   if (validDnsName(hostname)) names.add(hostname);
   for (const addrs of Object.values(interfaces)) {
@@ -30,7 +31,7 @@ function subjectAltNames(extra = [], { hostname = os.hostname(), interfaces = os
   return [...names].map((n) => (net.isIP(n) ? `IP:${n}` : `DNS:${n}`)).join(',');
 }
 
-function generate({ cert, key, altNames, hostname, openssl }) {
+function generate({ cert, key, altNames, hostname, openssl }: { cert: string; key: string; altNames: string[]; hostname?: string; openssl: string }): void {
   try {
     execFileSync(
       openssl,
@@ -44,15 +45,26 @@ function generate({ cert, key, altNames, hostname, openssl }) {
     );
   } catch (err) {
     // Say what openssl said: a bare "exit status 1" is impossible to diagnose from a log.
-    const said = String(err.stderr || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
-    const why = err.code === 'ENOENT' ? `"${openssl}" was not found` : said || err.message;
+    const e = err as NodeJS.ErrnoException & { stderr?: Buffer | string };
+    const said = String(e.stderr || '').split('\n').map((l) => l.trim()).filter(Boolean).slice(-3).join(' | ');
+    const why = e.code === 'ENOENT' ? `"${openssl}" was not found` : said || e.message;
     throw new Error(`Could not create the dashboard's certificate (${openssl} failed: ${why})`);
   }
 }
 
+export interface Tls {
+  cert: Buffer;
+  key: Buffer;
+  selfSigned: boolean;
+}
+
 // Uses the user's own cert/key if configured, otherwise creates (once) a self-signed one.
 // `options` exists for tests: { hostname, openssl }.
-function loadTlsCredentials({ certFile, keyFile, altNames }, dataDir, options = {}) {
+function loadTlsCredentials(
+  { certFile, keyFile, altNames }: { certFile: string | null; keyFile: string | null; altNames: string[] },
+  dataDir: string,
+  options: { hostname?: string; openssl?: string } = {},
+): Tls {
   if (certFile && keyFile) {
     return {
       cert: fs.readFileSync(certFile),
@@ -73,4 +85,4 @@ function loadTlsCredentials({ certFile, keyFile, altNames }, dataDir, options = 
   return { cert: fs.readFileSync(cert), key: fs.readFileSync(key), selfSigned: true };
 }
 
-module.exports = { loadTlsCredentials, subjectAltNames, validDnsName };
+export { loadTlsCredentials, subjectAltNames, validDnsName };

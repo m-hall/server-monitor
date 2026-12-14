@@ -1,26 +1,61 @@
-'use strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import type { KillScope, Matcher, Polling, StoredApp } from './api.ts';
 
-const fs = require('node:fs');
-const path = require('node:path');
+// Untrusted JSON (the config file, or a request body): every field is checked before it is used.
+type Raw = Record<string, any>;
 
-const ROOT = path.resolve(__dirname, '..');
+export type Check =
+  | { type: 'port'; host: string; port: number }
+  | { type: 'http'; url: string; expectStatus?: number; insecure?: boolean }
+  | ({ type: 'process' } & Matcher);
+
+export interface App {
+  id: string;
+  name: string;
+  description: string;
+  check: Check;
+  process: Matcher | null;
+  start: string | null;
+  cwd: string | null;
+  startGraceSeconds: number;
+  affectsStatus: boolean;
+}
+
+export interface ServerSettings {
+  host: string;
+  port: number;
+  sessionHours: number;
+  dataDir: string;
+  killScope: KillScope;
+  allowConfigEdit: boolean;
+  tls: { certFile: string | null; keyFile: string | null; altNames: string[] };
+}
+
+export interface Config {
+  server: ServerSettings;
+  apps: App[];
+  polling: Polling;
+}
+
+export const ROOT = path.resolve(import.meta.dirname, '..');
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const KILL_SCOPES = ['any', 'apps', 'off'];
+const KILL_SCOPES: readonly KillScope[] = ['any', 'apps', 'off'];
 const DEFAULT_GRACE_SECONDS = 30;
 // How often each kind of client asks for fresh statuses, in seconds. Changed live from the dashboard's settings.
-const DEFAULT_POLLING = { dashboardSeconds: 5, menuBarSeconds: 3 };
+const DEFAULT_POLLING: Polling = { dashboardSeconds: 5, menuBarSeconds: 3 };
 
-function fail(msg) {
+function fail(msg: string): never {
   throw new Error(`config: ${msg}`);
 }
 
-function isPort(n) {
-  return Number.isInteger(n) && n >= 1 && n <= 65535;
+function isPort(n: unknown): n is number {
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 65535;
 }
 
-const str = (v) => (typeof v === 'string' ? v.trim() : '');
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
-function validateMatcher(m, where, { required }) {
+function validateMatcher(m: Raw | null | undefined, where: string, { required }: { required: boolean }): Matcher | null {
   if (m === undefined || m === null) {
     if (required) fail(`${where} is required`);
     return null;
@@ -31,14 +66,14 @@ function validateMatcher(m, where, { required }) {
   return fail(`${where} needs "name" (exact process name) or "pattern" (text in the command line)`);
 }
 
-function validateCheck(check, where) {
+function validateCheck(check: Raw, where: string): Check {
   if (!check || typeof check !== 'object') fail(`${where}.check must be an object`);
   switch (check.type) {
     case 'port':
       if (!isPort(check.port)) fail(`${where}.check.port must be 1-65535`);
       return { type: 'port', host: str(check.host) || '127.0.0.1', port: check.port };
     case 'http': {
-      let url;
+      let url: URL;
       try {
         url = new URL(check.url);
       } catch {
@@ -64,7 +99,7 @@ function validateCheck(check, where) {
   }
 }
 
-function validateApp(app, where, seen) {
+function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (!app || typeof app !== 'object') fail(`${where} must be an object`);
   if (typeof app.id !== 'string' || !ID_RE.test(app.id)) {
     fail(`${where}.id must be lowercase letters, digits, "-" or "_" (max 64, not starting with - or _)`);
@@ -98,34 +133,34 @@ function validateApp(app, where, seen) {
 }
 
 // Normalized app -> the compact JSON that is written to config.json.
-function serializeApp(app) {
-  const out = { id: app.id, name: app.name };
+function serializeApp(app: App): StoredApp {
+  const out: Partial<StoredApp> = { id: app.id, name: app.name };
   if (app.description) out.description = app.description;
-  const { type, expectStatus, insecure, ...rest } = app.check;
-  out.check = { type, ...rest };
-  if (expectStatus !== undefined) out.check.expectStatus = expectStatus;
-  if (insecure) out.check.insecure = true;
+  const check: StoredApp['check'] = { ...app.check };
+  if (check.expectStatus === undefined) delete check.expectStatus;
+  if (!check.insecure) delete check.insecure;
+  out.check = check;
   if (app.process) out.process = app.process;
   if (app.start) out.start = app.start;
   if (app.cwd) out.cwd = app.cwd;
   if (app.startGraceSeconds !== DEFAULT_GRACE_SECONDS) out.startGraceSeconds = app.startGraceSeconds;
   if (!app.affectsStatus) out.affectsStatus = false;
-  return out;
+  return out as StoredApp;
 }
 
-function validatePolling(polling, where = 'polling') {
+function validatePolling(polling: Raw | null | undefined, where = 'polling'): Polling {
   if (polling === undefined || polling === null) return { ...DEFAULT_POLLING };
   if (typeof polling !== 'object' || Array.isArray(polling)) fail(`${where} must be an object`);
-  const out = {};
+  const out: Raw = {};
   for (const [key, fallback] of Object.entries(DEFAULT_POLLING)) {
     const value = polling[key] === undefined ? fallback : polling[key];
     if (!Number.isInteger(value) || value < 1 || value > 3600) fail(`${where}.${key} must be a whole number of seconds, 1 to 3600`);
     out[key] = value;
   }
-  return out;
+  return out as Polling;
 }
 
-function normalize(raw, baseDir = ROOT) {
+function normalize(raw: Raw, baseDir = ROOT): Config {
   if (!raw || typeof raw !== 'object') fail('top level must be an object');
   const server = raw.server || {};
   const tls = server.tls || {};
@@ -135,8 +170,9 @@ function normalize(raw, baseDir = ROOT) {
   if (!KILL_SCOPES.includes(killScope)) fail(`server.killScope must be one of ${KILL_SCOPES.join(', ')}`);
   if (!Array.isArray(raw.apps)) fail('"apps" must be an array');
 
-  const resolve = (p) => (p ? path.resolve(baseDir, p) : null);
-  const seen = new Set();
+  const resolve = (p: string) => path.resolve(baseDir, p);
+  const resolveOptional = (p: string | undefined) => (p ? resolve(p) : null);
+  const seen = new Set<string>();
   return {
     server: {
       host: server.host || '0.0.0.0',
@@ -147,27 +183,27 @@ function normalize(raw, baseDir = ROOT) {
       killScope,
       allowConfigEdit: server.allowConfigEdit !== false,
       tls: {
-        certFile: resolve(tls.cert),
-        keyFile: resolve(tls.key),
+        certFile: resolveOptional(tls.cert),
+        keyFile: resolveOptional(tls.key),
         altNames: Array.isArray(tls.altNames) ? tls.altNames.map(String) : [],
       },
     },
-    apps: raw.apps.map((app, i) => validateApp(app, `apps[${i}]`, seen)),
+    apps: raw.apps.map((app: Raw, i: number) => validateApp(app, `apps[${i}]`, seen)),
     polling: validatePolling(raw.polling),
   };
 }
 
-function readRaw(file) {
-  let text;
+function readRaw(file: string): Raw {
+  let text: string;
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (err) {
-    throw new Error(`config: cannot read ${file}: ${err.message}`);
+    throw new Error(`config: cannot read ${file}: ${(err as Error).message}`);
   }
   try {
     return JSON.parse(text);
   } catch (err) {
-    throw new Error(`config: ${file} is not valid JSON: ${err.message}`);
+    throw new Error(`config: ${file} is not valid JSON: ${(err as Error).message}`);
   }
 }
 
@@ -175,11 +211,15 @@ function loadConfig(file = path.join(ROOT, 'config.json')) {
   return normalize(readRaw(file), path.dirname(file));
 }
 
-const DEFAULT_RAW = { server: { host: '0.0.0.0', port: 8443 }, apps: [] };
+const DEFAULT_RAW: Raw = { server: { host: '0.0.0.0', port: 8443 }, apps: [] };
 
 // Holds the live config and persists app edits made from the web UI back to config.json.
 class ConfigStore {
-  constructor(file = path.join(ROOT, 'config.json')) {
+  file: string;
+  raw: Raw;
+  config: Config;
+
+  constructor(file: string = path.join(ROOT, 'config.json')) {
     this.file = file;
     if (!fs.existsSync(file)) {
       fs.writeFileSync(file, `${JSON.stringify(DEFAULT_RAW, null, 2)}\n`);
@@ -189,21 +229,21 @@ class ConfigStore {
     this.config = normalize(this.raw, path.dirname(file));
   }
 
-  get apps() {
+  get apps(): App[] {
     return this.config.apps;
   }
 
   // Raw (as-stored) app definitions, for pre-filling the editor.
-  rawApps() {
+  rawApps(): StoredApp[] {
     return this.config.apps.map(serializeApp);
   }
 
-  get polling() {
+  get polling(): Polling {
     return this.config.polling;
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.
-  write(candidate) {
+  write(candidate: Raw): void {
     const config = normalize(candidate, path.dirname(this.file));
     const tmp = `${this.file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(candidate, null, 2)}\n`);
@@ -212,17 +252,17 @@ class ConfigStore {
     this.config = config;
   }
 
-  commit(apps) {
+  commit(apps: StoredApp[]): void {
     this.write({ ...this.raw, apps });
   }
 
-  setPolling(input) {
+  setPolling(input: Raw): Polling {
     const polling = validatePolling(input, 'polling');
     this.write({ ...this.raw, polling });
     return polling;
   }
 
-  upsert(id, appInput) {
+  upsert(id: string, appInput: Raw): StoredApp {
     if (!appInput || typeof appInput !== 'object') fail('app must be an object');
     if (appInput.id !== id) fail('app.id does not match the URL');
     const candidate = validateApp(appInput, 'app', new Set());
@@ -235,7 +275,7 @@ class ConfigStore {
     return serialized;
   }
 
-  remove(id) {
+  remove(id: string): boolean {
     const apps = this.rawApps();
     const next = apps.filter((a) => a.id !== id);
     if (next.length === apps.length) return false;
@@ -244,4 +284,4 @@ class ConfigStore {
   }
 }
 
-module.exports = { loadConfig, normalize, serializeApp, ConfigStore, ROOT };
+export { loadConfig, normalize, serializeApp, ConfigStore };

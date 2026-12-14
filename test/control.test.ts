@@ -1,40 +1,46 @@
-'use strict';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { hashPassword, saveUser } from '../src/auth.ts';
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const http = require('node:http');
-const net = require('node:net');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const { hashPassword, saveUser } = require('../src/auth');
+const MAIN = path.resolve(import.meta.dirname, '..', 'src', 'main.ts');
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const portOf = (server: net.Server) => (server.address() as net.AddressInfo).port;
 
-const MAIN = path.resolve(__dirname, '..', 'src', 'main.js');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+interface Exit {
+  code: number | null;
+  signal: NodeJS.Signals | null;
+}
 
 const freePort = () =>
-  new Promise((resolve) => {
+  new Promise<number>((resolve) => {
     const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const { port } = s.address();
-      s.close(() => resolve(port));
+      const free = portOf(s);
+      s.close(() => resolve(free));
     });
   });
 
-function viaSocket(socketPath, method, urlPath) {
-  return new Promise((resolve, reject) => {
+function viaSocket(socketPath: string, method: string, urlPath: string) {
+  return new Promise<{ status: number; json: any }>((resolve, reject) => {
     const req = http.request({ socketPath, method, path: urlPath }, (res) => {
       let text = '';
       res.on('data', (c) => (text += c));
-      res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(text) }));
+      res.on('end', () => resolve({ status: res.statusCode!, json: JSON.parse(text) }));
     });
     req.on('error', reject);
     req.end();
   });
 }
 
-// Starts the real src/main.js the way the macOS app does, in a throwaway directory.
-async function launch(t, { apps = [], port, env = {} } = {}) {
+// Starts the real src/main.ts the way the macOS app does, in a throwaway directory.
+async function launch(t: TestContext, { apps = [], port, env = {} }: { apps?: object[]; port?: number; env?: Record<string, string> } = {}) {
   // short path: unix socket paths are limited to ~104 bytes
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -52,7 +58,7 @@ async function launch(t, { apps = [], port, env = {} } = {}) {
   let output = '';
   child.stdout.on('data', (c) => (output += c));
   child.stderr.on('data', (c) => (output += c));
-  const exited = new Promise((r) => child.once('exit', (code, signal) => r({ code, signal })));
+  const exited = new Promise<Exit>((r) => child.once('exit', (code, signal) => r({ code, signal })));
 
   for (let i = 0; i < 100 && !fs.existsSync(socket); i++) {
     if (child.exitCode !== null) break;
@@ -79,7 +85,7 @@ test('control socket reports status and starts services', async (t) => {
   assert.equal(status.json.port, port);
   assert.equal(status.json.selfSigned, true);
   assert.equal(status.json.pollSeconds, 3); // how often the menu bar app should ask (Settings changes it)
-  assert.deepEqual(status.json.apps.map((a) => [a.id, a.status, a.canStart]), [['echo', 'offline', true], ['nostart', 'offline', false]]);
+  assert.deepEqual(status.json.apps.map((a: any) => [a.id, a.status, a.canStart]), [['echo', 'offline', true], ['nostart', 'offline', false]]);
   assert.equal('processes' in status.json.apps[0], false); // only what the menu needs
 
   assert.equal((await viaSocket(socket, 'POST', '/apps/nostart/start')).status, 400);
@@ -87,7 +93,7 @@ test('control socket reports status and starts services', async (t) => {
   assert.equal((await viaSocket(socket, 'GET', '/other')).status, 404);
   assert.equal((await viaSocket(socket, 'POST', '/apps/echo/start')).status, 202);
 
-  let state;
+  let state: string | undefined;
   for (let i = 0; i < 40 && state !== 'online'; i++) {
     await sleep(250);
     state = (await viaSocket(socket, 'GET', '/status')).json.apps[0].status;
@@ -102,16 +108,16 @@ test('control socket leaves out services that are dashboard only', async (t) => 
       { id: 'hidden', name: 'Hidden', affectsStatus: false, check: { type: 'port', port: await freePort() } },
     ],
   });
-  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.apps.map((a) => a.id), ['shown']);
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.apps.map((a: any) => a.id), ['shown']);
 });
 
 test('closing stdin (the app dying) shuts the server down and removes the socket', async (t) => {
   const { child, socket, exited } = await launch(t);
   assert.ok(fs.existsSync(socket));
   child.stdin.end();
-  const result = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
+  const result = await Promise.race<Exit | 'timeout'>([exited, sleep(5000).then(() => 'timeout' as const)]);
   assert.notEqual(result, 'timeout', 'server should exit when stdin closes');
-  assert.equal(result.code, 0);
+  assert.equal((result as Exit).code, 0);
   assert.equal(fs.existsSync(socket), false);
 });
 
@@ -121,19 +127,19 @@ test('SIGTERM shuts down cleanly even with an open browser connection', async (t
   idle.on('error', () => {});
   await new Promise((resolve, reject) => { idle.once('connect', resolve); idle.once('error', reject); }); // fail fast, never wait forever
   child.kill('SIGTERM');
-  const result = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
+  const result = await Promise.race<Exit | 'timeout'>([exited, sleep(5000).then(() => 'timeout' as const)]);
   assert.notEqual(result, 'timeout');
-  assert.equal(result.code, 0);
+  assert.equal((result as Exit).code, 0);
   idle.destroy();
 });
 
 test('exits with code 3 when the port is taken', async (t) => {
   const blocker = net.createServer();
-  await new Promise((r) => blocker.listen(0, '127.0.0.1', r));
+  await new Promise<void>((r) => blocker.listen(0, '127.0.0.1', r));
   t.after(() => blocker.close());
-  const { exited, output } = await launch(t, { port: blocker.address().port });
-  const result = await Promise.race([exited, sleep(5000).then(() => 'timeout')]);
-  assert.equal(result.code, 3);
+  const { exited, output } = await launch(t, { port: portOf(blocker) });
+  const result = await Promise.race<Exit | 'timeout'>([exited, sleep(5000).then(() => 'timeout' as const)]);
+  assert.equal((result as Exit).code, 3);
   assert.match(output(), /already in use/);
 });
 
@@ -179,7 +185,7 @@ test('a fresh install with a setup token starts in setup mode and the app is tol
     stdio: ['pipe', 'ignore', 'ignore'],
   });
   t.after(() => child.kill('SIGKILL'));
-  let status;
+  let status: any;
   for (let i = 0; i < 60 && !status; i++) {
     await sleep(100);
     try { status = (await viaSocket(socket, 'GET', '/status')).json; } catch { /* not up yet */ }
@@ -189,8 +195,8 @@ test('a fresh install with a setup token starts in setup mode and the app is tol
 
   // finish setup through the real form, then the status flips
   const body = new URLSearchParams({ token: 'tok-123', username: 'mia', password: 'a-long-test-password', confirm: 'a-long-test-password' }).toString();
-  const res = await new Promise((resolve, reject) => {
-    const req = require('node:https').request({
+  const res = await new Promise<import('node:http').IncomingMessage>((resolve, reject) => {
+    const req = https.request({
       host: '127.0.0.1', port, method: 'POST', path: '/setup', rejectUnauthorized: false,
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) },
     }, (r) => { r.resume(); r.on('end', () => resolve(r)); });
