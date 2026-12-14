@@ -1,30 +1,32 @@
 import AppKit
 
 enum Icons {
-    /// The menu bar line drawing (macos/Resources/menubar-*.png, each with an @2x), in black or white.
-    private static func glyph(white: Bool) -> NSImage? {
-        NSImage(named: white ? "menubar-white" : "menubar-black")
+    /// The menu bar image (macos/Resources/serverTemplate.png and @2x). The "Template" in the name makes macOS treat
+    /// it as a template image: only its shape counts, and it's coloured to suit the menu bar.
+    private static func glyph() -> NSImage? {
+        NSImage(named: "serverTemplate")
     }
 
     /// The menu bar icon, adapting to light/dark menu bars, with a small status dot when there's something to report.
     static func statusIcon(dot: NSColor?) -> NSImage {
-        guard let black = glyph(white: false), let white = glyph(white: true) else {
-            // not running from the app bundle (or the images are missing): fall back to a system symbol
+        guard let glyph = glyph() else {
+            // not running from the app bundle (or the image is missing): fall back to a system symbol
             return fallbackIcon(dot: dot)
         }
         guard let dot else {
-            // a template image: macOS tints it to suit the menu bar, so only the black one is needed
-            let image = black.copy() as! NSImage
+            let image = glyph.copy() as! NSImage
             image.isTemplate = true
             return image
         }
-        // same footprint as the plain icon, plus room on the right for the dot, so the drawing never changes size
-        let canvas = NSSize(width: black.size.width + 5, height: max(18, black.size.height))
+        // same footprint as the plain icon, plus room on the right for the dot, so the glyph never changes size
+        let canvas = NSSize(width: glyph.size.width + 5, height: max(18, glyph.size.height))
         let image = NSImage(size: canvas, flipped: false) { rect in
-            // the colour is chosen inside the handler so it follows the current (light/dark) appearance
-            let dark = NSAppearance.currentDrawing().bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let art = dark ? white : black
-            art.draw(in: NSRect(x: 0, y: (rect.height - art.size.height) / 2, width: art.size.width, height: art.size.height))
+            // a coloured (non-template) image has to do its own tinting: draw the glyph, then colour just its pixels.
+            // The colour is resolved inside the handler so it follows the current (light/dark) appearance.
+            let area = NSRect(x: 0, y: (rect.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height)
+            glyph.draw(in: area)
+            NSColor.labelColor.set()
+            area.fill(using: .sourceAtop)
             dot.setFill()
             NSBezierPath(ovalIn: NSRect(x: rect.width - 8, y: 1, width: 7, height: 7)).fill()
             return true

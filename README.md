@@ -77,14 +77,13 @@ Notes:
   there (needs Xcode or the Command Line Tools) rather than copying it, or you'll hit Gatekeeper.
 - macOS may ask once to allow incoming network connections (the dashboard listens for your other devices) and
   local network access (for checks against devices on your LAN). Allow both.
-- The app icon, the browser favicon (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu bar
-  icon are all drawn from one picture, `macos/artwork/profile.png`, by `macos/make-icon.swift`. The app icon and
-  favicons use the picture itself (minus the cat in the corner, which is painted over with the background). The menu
-  bar uses a line drawing of the unicorn and rider: `macos/Resources/menubar-black.png` and `menubar-white.png`, each
-  with an `@2x`, on transparent backgrounds. The app shows the black one as a template image, which macOS tints to
-  suit the menu bar, and picks black or white itself when it has to draw a status dot next to it. To use different
-  artwork, replace the picture and run `npm run icons` to regenerate the favicons and menu bar images (they're
-  committed so the site has them however it's run); the app icon is rebuilt with the app.
+- The icons are all one design, a three-unit server rack. `macos/artwork/` holds the SVG sources (`tile.svg` is the
+  app icon's tile, `glyph.svg` the glyph alone, `favicon.svg` a version that follows the browser's light/dark
+  setting). The browser favicons (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu bar
+  image (`macos/Resources/serverTemplate.png` and `@2x`) are committed files made from it. The app icon is drawn
+  during the build by `macos/make-icon.swift`, which redraws `tile.svg` with the same numbers, so change both
+  together. The menu bar image is a black template image: macOS colours it to suit the menu bar, and the app does the
+  same by hand when it draws a status dot next to it.
 - `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
   `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
 

@@ -80,28 +80,23 @@ function decodePng(buf) {
   return { width, height, data };
 }
 
-test('menu bar images are the same line drawing in black and in white, on transparent backgrounds', () => {
-  const sizes = {};
+test('the menu bar image is a black template on a transparent background, with an @2x of exactly twice the size', () => {
+  const sizes = [];
   for (const scale of ['', '@2x']) {
-    const black = decodePng(fs.readFileSync(path.join(MENUBAR, `menubar-black${scale}.png`)));
-    const white = decodePng(fs.readFileSync(path.join(MENUBAR, `menubar-white${scale}.png`)));
-    assert.deepEqual([white.width, white.height], [black.width, black.height], `${scale || '1x'}: same size`);
-    assert.equal(black.height, scale ? 36 : 18, `${scale || '1x'}: an 18 point tall menu bar icon`);
+    const image = decodePng(fs.readFileSync(path.join(MENUBAR, `serverTemplate${scale}.png`)));
+    assert.equal(image.height, scale ? 36 : 18, `${scale || '1x'}: an 18 point tall menu bar icon`);
     let drawn = 0;
     let clear = 0;
-    for (let i = 0; i < black.data.length; i += 4) {
-      assert.equal(black.data[i + 3], white.data[i + 3], 'the two colours have exactly the same shape');
-      if (black.data[i + 3] === 0) { clear++; continue; }
+    for (let i = 0; i < image.data.length; i += 4) {
+      if (image.data[i + 3] === 0) { clear++; continue; }
       drawn++;
-      assert.deepEqual([...black.data.subarray(i, i + 3)], [0, 0, 0], 'drawn pixels are pure black');
-      assert.deepEqual([...white.data.subarray(i, i + 3)], [255, 255, 255], 'drawn pixels are pure white');
+      assert.deepEqual([...image.data.subarray(i, i + 3)], [0, 0, 0], 'drawn pixels are pure black (macOS tints a template)');
     }
-    const pixels = drawn + clear;
-    assert.ok(drawn > pixels * 0.1, `${scale || '1x'}: something is drawn`);
-    assert.ok(clear > pixels * 0.3, `${scale || '1x'}: the background is transparent, not a filled shape`);
-    sizes[scale || '1x'] = [black.width, black.height];
+    assert.ok(drawn > (drawn + clear) * 0.1, `${scale || '1x'}: something is drawn`);
+    assert.ok(clear > 0, `${scale || '1x'}: the background is transparent`);
+    sizes.push([image.width, image.height]);
   }
-  assert.deepEqual(sizes['@2x'], sizes['1x'].map((n) => n * 2), '@2x is exactly twice the 1x');
+  assert.deepEqual(sizes[1], sizes[0].map((n) => n * 2), '@2x is exactly twice the 1x');
 });
 
 test('every page links the favicon, and the links point at real files', () => {

@@ -50,8 +50,8 @@ cp "$NODE" "$APP/Contents/MacOS/node"
 
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-xcrun swiftc -O -swift-version 5 "$HERE/make-icon.swift" -o "$TMP/make-icon"
-"$TMP/make-icon" --app "$TMP/icon-1024.png"
+xcrun swiftc -swift-version 5 "$HERE/make-icon.swift" -o "$TMP/make-icon"
+"$TMP/make-icon" "$TMP/icon-1024.png"
 mkdir "$TMP/AppIcon.iconset"
 for size in 16 32 128 256 512; do
   sips -z $size $size "$TMP/icon-1024.png" --out "$TMP/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null
@@ -59,8 +59,8 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 
-# menu bar images (black and white, each with an @2x); committed, regenerate them with `npm run icons`
-cp "$HERE"/Resources/menubar-*.png "$APP/Contents/Resources/"
+# the menu bar image (a template image: black, with an @2x)
+cp "$HERE"/Resources/serverTemplate*.png "$APP/Contents/Resources/"
 
 # Signing. By default an ad-hoc signature: enough to run on this Mac and to register as a login item.
 # For something other Macs will open without a warning, set CODESIGN_IDENTITY to a "Developer ID Application"

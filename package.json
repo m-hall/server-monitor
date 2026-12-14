@@ -15,7 +15,6 @@
     "app:install": "macos/build.sh --install",
     "test:macos": "macos/test.sh",
     "app:reset": "macos/reset.sh",
-    "app:dmg": "macos/make-dmg.sh",
-    "icons": "macos/make-icons.sh"
+    "app:dmg": "macos/make-dmg.sh"
   }
 }
