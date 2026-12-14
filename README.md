@@ -2,7 +2,8 @@
 
 A small HTTPS dashboard for a Mac. It shows which of your apps are up, lets you start the ones that aren't, shows
 every running process, and lets you quit (or force quit) stalled ones. Services are added and edited in the
-browser. No npm dependencies; needs Node 20+ and the `openssl` that ships with macOS.
+browser. No npm dependencies; needs Node 20+ and the `openssl` that ships with macOS. `.tool-versions` pins the
+Node version it's developed and tested on (26.8.1); [mise](https://mise.jdx.dev) or asdf will pick it up automatically.
 
 ## Setup
 
