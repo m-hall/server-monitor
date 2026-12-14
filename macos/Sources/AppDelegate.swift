@@ -223,6 +223,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
 
+        menu.addItem(item("About Server Monitor", #selector(showAbout)))
+        if Updates.repository != nil {
+            let updates = item(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…", #selector(checkForUpdates))
+            updates.isEnabled = !checkingForUpdates
+            menu.addItem(updates)
+        }
+        menu.addItem(.separator())
+
         let header = NSMenuItem(title: statusLine, action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
@@ -258,16 +266,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(loginItem)
         menu.addItem(item("Restart Server", #selector(restartServer)))
-        if Updates.repository != nil {
-            let updates = item(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…", #selector(checkForUpdates))
-            updates.isEnabled = !checkingForUpdates
-            menu.addItem(updates)
-        }
         menu.addItem(.separator())
         menu.addItem(item("Show Settings Folder", #selector(showSettingsFolder)))
         menu.addItem(item("Show Server Log", #selector(showLog)))
         menu.addItem(.separator())
-        menu.addItem(item("About Server Monitor", #selector(showAbout)))
         menu.addItem(item("Quit Server Monitor", #selector(quit), key: "q"))
     }
 
