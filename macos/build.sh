@@ -51,7 +51,7 @@ cp "$NODE" "$APP/Contents/MacOS/node"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 xcrun swiftc -swift-version 5 "$HERE/make-icon.swift" -o "$TMP/make-icon"
-"$TMP/make-icon" "$TMP/icon-1024.png"
+"$TMP/make-icon" --app "$TMP/icon-1024.png"
 mkdir "$TMP/AppIcon.iconset"
 for size in 16 32 128 256 512; do
   sips -z $size $size "$TMP/icon-1024.png" --out "$TMP/AppIcon.iconset/icon_${size}x${size}.png" >/dev/null

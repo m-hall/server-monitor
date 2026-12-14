@@ -18,13 +18,18 @@ const TYPES = {
   '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
 };
+
+// The icons never change between releases, and every page asks for them, so let browsers keep them for a day.
+const CACHEABLE = new Set(['.png', '.ico', '.svg']);
 
 function loadStatic() {
   const files = new Map();
   for (const name of fs.readdirSync(PUBLIC_DIR)) {
     const type = TYPES[path.extname(name)];
-    if (type) files.set(`/${name}`, { type, body: fs.readFileSync(path.join(PUBLIC_DIR, name)) });
+    if (type) files.set(`/${name}`, { type, body: fs.readFileSync(path.join(PUBLIC_DIR, name)), cache: CACHEABLE.has(path.extname(name)) });
   }
   files.set('/', files.get('/index.html'));
   files.set('/setup', files.get('/setup.html'));
@@ -391,7 +396,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
         }
         const file = req.method === 'GET' || req.method === 'HEAD' ? statics.get(url.pathname) : null;
         if (!file) return send(res, 404, 'Not found', { type: 'text/plain; charset=utf-8' });
-        return send(res, 200, file.body, { type: file.type });
+        return send(res, 200, file.body, { type: file.type, headers: file.cache ? { 'Cache-Control': 'public, max-age=86400' } : {} });
       } catch (err) {
         const status = err.status || 500;
         if (status === 500 && !err.expose) console.error(err);

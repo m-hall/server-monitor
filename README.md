@@ -77,6 +77,12 @@ Notes:
   Gatekeeper. Public distribution would need a Developer ID certificate and notarization.
 - macOS may ask once to allow incoming network connections (the dashboard listens for your other devices) and
   local network access (for checks against devices on your LAN). Allow both.
+- The app icon, the browser favicon (`public/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`) and the menu
+  bar's no-status icon are all the same server-rack glyph, drawn by `macos/make-icon.swift`. After changing it, run
+  `npm run icons:web` to regenerate the favicons (they're committed so the site has them however it's run); the app
+  icon is rebuilt with the app. That glyph is Apple's `server.rack` SF Symbol: Apple's terms allow SF Symbols in an
+  app's interface but not in an app icon or logo, so it's fine for your own use, but swap in your own artwork before
+  distributing the app more widely.
 - `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
   `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
 

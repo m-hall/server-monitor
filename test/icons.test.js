@@ -1,0 +1,96 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const https = require('node:https');
+const os = require('node:os');
+const path = require('node:path');
+const { ConfigStore } = require('../src/config');
+const { loadTlsCredentials } = require('../src/cert');
+const { createServer } = require('../src/server');
+
+const PUBLIC = path.join(__dirname, '..', 'public');
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const read = (name) => fs.readFileSync(path.join(PUBLIC, name));
+
+// width, height and colour type from a PNG's IHDR chunk
+function pngInfo(buf) {
+  assert.equal(buf.subarray(0, 8).compare(PNG_SIGNATURE), 0, 'is a PNG');
+  assert.equal(buf.toString('ascii', 12, 16), 'IHDR');
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), colorType: buf[25] };
+}
+
+test('favicon files are valid and the right size', () => {
+  const small = pngInfo(read('favicon-32.png'));
+  assert.deepEqual([small.width, small.height], [32, 32]);
+  const touch = pngInfo(read('apple-touch-icon.png'));
+  assert.deepEqual([touch.width, touch.height], [180, 180]);
+
+  const ico = read('favicon.ico');
+  assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2)], [0, 1], 'ICO header (reserved 0, type 1 = icon)');
+  const count = ico.readUInt16LE(4);
+  assert.equal(count, 3);
+  const sizes = [];
+  for (let i = 0; i < count; i++) {
+    const entry = 6 + i * 16;
+    const size = ico[entry] || 256;
+    const length = ico.readUInt32LE(entry + 8);
+    const offset = ico.readUInt32LE(entry + 12);
+    assert.ok(offset + length <= ico.length, 'image lies inside the file');
+    const image = pngInfo(ico.subarray(offset, offset + length));
+    assert.deepEqual([image.width, image.height], [size, size], `ICO entry ${i} matches its declared size`);
+    sizes.push(size);
+  }
+  assert.deepEqual(sizes, [16, 32, 48]);
+});
+
+test('every page links the favicon, and the links point at real files', () => {
+  const pages = fs.readdirSync(PUBLIC).filter((f) => f.endsWith('.html'));
+  assert.ok(pages.length >= 3);
+  for (const page of pages) {
+    const html = fs.readFileSync(path.join(PUBLIC, page), 'utf8');
+    const hrefs = [...html.matchAll(/<link[^>]*rel="(?:icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(hrefs.sort(), ['/apple-touch-icon.png', '/favicon-32.png', '/favicon.ico'], `${page} icon links`);
+    for (const href of hrefs) assert.ok(fs.existsSync(path.join(PUBLIC, href.slice(1))), `${page}: ${href} exists`);
+  }
+});
+
+function get(port, urlPath) {
+  return new Promise((resolve, reject) => {
+    https.get({ host: '127.0.0.1', port, path: urlPath, rejectUnauthorized: false }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    }).on('error', reject);
+  });
+}
+
+test('the server delivers the icons (binary-exact, cacheable) to visitors who are not signed in', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-icons-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data' }, apps: [] }));
+  const store = new ConfigStore(file);
+  // setup mode (no login yet) is the harshest case: the setup page needs its favicon before anyone can sign in
+  const srv = createServer({ store, user: null, setupToken: 'tok', tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  const { port } = srv.address();
+
+  const expected = [
+    ['/favicon.ico', 'favicon.ico', 'image/x-icon'],
+    ['/favicon-32.png', 'favicon-32.png', 'image/png'],
+    ['/apple-touch-icon.png', 'apple-touch-icon.png', 'image/png'],
+  ];
+  for (const [url, name, type] of expected) {
+    const res = await get(port, url);
+    assert.equal(res.status, 200, url);
+    assert.equal(res.headers['content-type'], type, url);
+    assert.equal(res.body.compare(read(name)), 0, `${url} is served byte for byte`);
+    assert.match(res.headers['cache-control'], /public, max-age=\d+/, `${url} is cacheable`);
+    assert.equal(res.headers['x-content-type-options'], 'nosniff');
+  }
+  // pages stay uncached (they carry per-session state); only the icons are cacheable
+  assert.equal((await get(port, '/setup')).headers['cache-control'], 'no-store');
+});
