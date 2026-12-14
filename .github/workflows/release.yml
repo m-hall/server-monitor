@@ -1,0 +1,163 @@
+name: Release
+
+# Manual only: Actions tab -> Release -> Run workflow. Builds the macOS app from main, wraps it in a DMG, and
+# publishes a GitHub release tagged v<version> (the version in package.json).
+on:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: "Publish a GitHub release. Untick for a dry run: the DMG is built and attached to this run only."
+        type: boolean
+        default: true
+      draft:
+        description: "Create the release as a draft, so you can look it over before it goes live."
+        type: boolean
+        default: false
+      prerelease:
+        description: "Mark the release as a pre-release."
+        type: boolean
+        default: false
+
+# Never two releases at once, and never cancel one half way through.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Test, build and release
+    # Apple silicon. The app embeds this runner's Node, so the DMG is arm64 only.
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the tag and the release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CREATE_RELEASE: ${{ inputs.create_release }}
+      DRAFT: ${{ inputs.draft }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - name: Only release from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Releases are built from main only, but this run is on '${GITHUB_REF_NAME}'. Re-run it with 'Use workflow from: main'."
+          exit 1
+
+      - name: Check out main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Node version comes from .tool-versions, the same file mise/asdf use locally, and this exact binary is
+      # what gets embedded in the app.
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .tool-versions
+
+      - name: Work out the version
+        id: meta
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          case "$version" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::package.json has version '$version', which isn't like 1.2.3"; exit 1 ;;
+          esac
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "dmg=Server-Monitor-$version-$(uname -m).dmg"
+          } >> "$GITHUB_OUTPUT"
+
+      # Fail in seconds, not after a ten minute build.
+      - name: Make sure this version hasn't been released
+        if: env.CREATE_RELEASE == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" >/dev/null 2>&1; then
+            echo "::error::The tag ${TAG} already exists. Raise the version in package.json (and commit it to main), then run this again."
+            exit 1
+          fi
+
+      - name: Run the tests
+        run: |
+          npm test
+          npm run test:macos
+
+      - name: Build the app and the DMG
+        run: macos/make-dmg.sh
+
+      - name: Keep the DMG with this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.meta.outputs.dmg }}
+          path: |
+            dist/*.dmg
+            dist/*.dmg.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish the release
+        if: env.CREATE_RELEASE == 'true'
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          DMG: ${{ steps.meta.outputs.dmg }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<NOTES
+          ## Install
+
+          1. Download **${DMG}** below and open it.
+          2. Drag **Server Monitor** onto **Applications**, then open it from there.
+          3. The first launch asks you to create your dashboard login in your browser.
+
+          Requires an Apple silicon Mac running macOS 13 or later.
+
+          ### If macOS says the app "can't be opened"
+
+          This build isn't notarized by Apple, so Gatekeeper blocks it the first time when it was downloaded in a browser.
+          Either open **System Settings → Privacy & Security** and press **Open Anyway**, or run:
+
+          \`\`\`sh
+          xattr -dr com.apple.quarantine "/Applications/Server Monitor.app"
+          \`\`\`
+
+          ### Verify the download
+
+          \`\`\`sh
+          shasum -a 256 -c ${DMG}.sha256
+          \`\`\`
+
+          ---
+
+          NOTES
+          flags=()
+          [ "$DRAFT" = "true" ] && flags+=(--draft)
+          [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          gh release create "$TAG" "dist/${DMG}" "dist/${DMG}.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Server Monitor ${VERSION}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes \
+            "${flags[@]}"
+
+      - name: Summary
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          DMG: ${{ steps.meta.outputs.dmg }}
+        run: |
+          {
+            echo "### Server Monitor ${TAG}"
+            echo ""
+            echo "- DMG: \`${DMG}\`"
+            echo "- SHA-256: \`$(cut -d' ' -f1 "dist/${DMG}.sha256")\`"
+            if [ "$CREATE_RELEASE" = "true" ]; then
+              echo "- Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            else
+              echo "- Dry run: no release was created. The DMG is attached to this run as an artifact."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

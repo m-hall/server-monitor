@@ -80,6 +80,34 @@ Notes:
 - `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
   `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
 
+## Releases (DMG)
+
+`npm run app:dmg` builds `dist/Server-Monitor-<version>-<arch>.dmg` (and a `.sha256` next to it) from the app: open it
+and drag **Server Monitor** onto **Applications**. It checks the image after building it.
+
+Releases are built by GitHub Actions, only when you ask for one:
+
+1. Raise `version` in `package.json` and commit it to `main`.
+2. On GitHub: **Actions → Release → Run workflow**, with **Use workflow from: main**.
+
+It runs the tests, builds the app with the Node version from `.tool-versions`, makes the DMG, and publishes a release
+tagged `v<version>` with the DMG and its checksum attached plus install notes and auto-generated change notes. It
+stops straight away if that tag already exists or the run isn't on `main`. The options when you run it:
+
+- **Publish a GitHub release**: untick it for a dry run. The DMG is built and kept with that run (Actions →
+  the run → Artifacts) but nothing is published.
+- **Draft**: create the release unpublished so you can look it over first.
+- **Pre-release**: mark it as one.
+
+Good to know:
+
+- The DMG is **Apple silicon only** (it embeds the runner's arm64 Node) and needs macOS 13 or later.
+- It is **not notarized** (that needs a paid Apple Developer account), so a copy downloaded in a browser is blocked by
+  Gatekeeper the first time: use System Settings → Privacy & Security → **Open Anyway**, or
+  `xattr -dr com.apple.quarantine "/Applications/Server Monitor.app"`. The release notes say so too.
+- macOS runners are billed at 10× on private repositories, so a release uses a good chunk of free minutes; use the dry
+  run sparingly.
+
 ## Running without the app
 
 ```sh
