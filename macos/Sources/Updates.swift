@@ -57,6 +57,14 @@ enum UpdateCheck: Equatable {
     case noReleases   // nothing published yet (GitHub answers 404 until the first non-draft release)
 }
 
+extension UpdateCheck {
+    /// The newer release, if that's what the check found.
+    var update: Update? {
+        if case .available(let update) = self { return update }
+        return nil
+    }
+}
+
 struct UpdateError: Error, Equatable, LocalizedError {
     let message: String
     var errorDescription: String? { message }
@@ -69,6 +77,9 @@ enum Updates {
               value.range(of: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", options: .regularExpression) != nil else { return nil }
         return value
     }
+
+    /// How often the app quietly looks again while it stays open.
+    static let automaticCheckInterval: TimeInterval = 24 * 60 * 60
 
     static var currentVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"

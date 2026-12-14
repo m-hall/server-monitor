@@ -13,6 +13,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var wasInSetup = false
     private var certificateTrusted: Bool?   // nil until checked
     private var checkingForUpdates = false
+    private var availableUpdate: Update?    // set by the background check (and by manual ones); shown in the menu
+    private var announceUpdateResult = false // the user asked while a check was already running
+    private var updateTimer: Timer?
 
     // MARK: launch / quit
 
@@ -45,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // report tells us to open the create-login page in the browser (see handleStatus).
         server.start()
         poll()
+        scheduleUpdateChecks()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -223,6 +227,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
 
+        if let update = availableUpdate {
+            let available = item("Update Available: Server Monitor \(update.version)…", #selector(showAvailableUpdate))
+            available.image = Icons.dotImage(.systemBlue)
+            menu.addItem(available)
+        }
+
         if server.state == .running, let services = latest?.apps, !services.isEmpty {
             menu.addItem(.separator())
             for service in services { menu.addItem(serviceItem(service)) }
@@ -257,6 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("Show Settings Folder", #selector(showSettingsFolder)))
         menu.addItem(item("Show Server Log", #selector(showLog)))
         menu.addItem(.separator())
+        menu.addItem(item("About Server Monitor", #selector(showAbout)))
         menu.addItem(item("Quit Server Monitor", #selector(quit), key: "q"))
     }
 
@@ -338,17 +349,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: updates
 
-    /// Asks GitHub for the latest release and says what it found. Always answers, because the user asked.
-    @objc private func checkForUpdates() {
-        guard !checkingForUpdates, let repository = Updates.repository else { return }
+    /// Looks once when the app starts, then again every 24 hours for as long as it stays open. These checks are
+    /// silent: a newer release only adds an item to the menu, and failures (no network, rate limits) are ignored.
+    /// Development copies (SERVER_MONITOR_HOME) don't check on their own.
+    private func scheduleUpdateChecks() {
+        guard !Paths.isDevOverride, Updates.repository != nil else { return }
+        runUpdateCheck(userInitiated: false)
+        let timer = Timer.scheduledTimer(withTimeInterval: Updates.automaticCheckInterval, repeats: true) { [weak self] _ in
+            self?.runUpdateCheck(userInitiated: false)
+        }
+        timer.tolerance = 15 * 60
+        updateTimer = timer
+    }
+
+    /// "Check for Updates…": always answers, because the user asked.
+    @objc private func checkForUpdates() { runUpdateCheck(userInitiated: true) }
+
+    private func runUpdateCheck(userInitiated: Bool) {
+        guard let repository = Updates.repository else { return }
+        if checkingForUpdates { // one already running (say, the background one): let it answer if the user is waiting
+            if userInitiated { announceUpdateResult = true }
+            return
+        }
         checkingForUpdates = true
         Updates.check(repository: repository, current: Updates.currentVersion) { [weak self] result in
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.checkingForUpdates = false
-                self.showUpdateResult(result)
+                if case .success(let found) = result { self.availableUpdate = found.update } // a failure keeps what we knew
+                let announce = userInitiated || self.announceUpdateResult
+                self.announceUpdateResult = false
+                if announce { self.showUpdateResult(result) }
             }
         }
+    }
+
+    @objc private func showAvailableUpdate() {
+        if let update = availableUpdate { offer(update) }
     }
 
     private func showUpdateResult(_ result: Result<UpdateCheck, UpdateError>) {
@@ -360,21 +397,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .success(.noReleases):
             alert("No releases yet", "Nothing has been published to download yet.")
         case .success(.available(let update)):
-            let alert = NSAlert()
-            alert.messageText = "Server Monitor \(update.version) is available"
-            alert.informativeText = "You have \(Updates.currentVersion). Download the new version, then open it and drag it onto Applications to replace this one. "
-                + "Your settings and logins are kept."
-            alert.addButton(withTitle: "Download")
-            let hasDisk = update.downloadURL != update.releaseNotesURL
-            if hasDisk { alert.addButton(withTitle: "Release Notes") }
-            alert.addButton(withTitle: "Not Now")
-            NSApp.activate(ignoringOtherApps: true)
-            switch alert.runModal() {
-            case .alertFirstButtonReturn: NSWorkspace.shared.open(update.downloadURL)
-            case .alertSecondButtonReturn where hasDisk: NSWorkspace.shared.open(update.releaseNotesURL)
-            default: break
-            }
+            offer(update)
         }
+    }
+
+    private func offer(_ update: Update) {
+        let alert = NSAlert()
+        alert.messageText = "Server Monitor \(update.version) is available"
+        alert.informativeText = "You have \(Updates.currentVersion). Download the new version, then open it and drag it onto Applications to replace this one. "
+            + "Your settings and logins are kept."
+        alert.addButton(withTitle: "Download")
+        let hasDisk = update.downloadURL != update.releaseNotesURL
+        if hasDisk { alert.addButton(withTitle: "Release Notes") }
+        alert.addButton(withTitle: "Not Now")
+        NSApp.activate(ignoringOtherApps: true)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: NSWorkspace.shared.open(update.downloadURL)
+        case .alertSecondButtonReturn where hasDisk: NSWorkspace.shared.open(update.releaseNotesURL)
+        default: break
+        }
+    }
+
+    /// The version, and a way to run the update check.
+    @objc private func showAbout() {
+        let alert = NSAlert()
+        alert.messageText = "Server Monitor"
+        alert.informativeText = "Version \(Updates.currentVersion)"
+            + (availableUpdate.map { "\n\nVersion \($0.version) is available." } ?? "")
+        alert.icon = NSApp.applicationIconImage
+        alert.addButton(withTitle: "OK")
+        if Updates.repository != nil { alert.addButton(withTitle: "Check for Updates…") }
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn { runUpdateCheck(userInitiated: true) }
     }
 
     @objc private func showSettingsFolder() { NSWorkspace.shared.open(Paths.appSupport) }

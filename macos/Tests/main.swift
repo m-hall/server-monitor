@@ -112,6 +112,9 @@ if case .success(.available(let update)) = Updates.interpret(status: 200, data: 
 check(Updates.trustedURL("http://github.com/o/r") == nil, "plain http links are refused")
 check(Updates.trustedURL("https://github.com.evil.example/o") == nil && Updates.trustedURL("https://notgithub.com/o") == nil, "look-alike hosts are refused")
 check(Updates.trustedURL("https://objects.github.com/x") != nil && Updates.trustedURL("https://github.com/o/r") != nil, "github.com and its subdomains are accepted")
+check(UpdateCheck.upToDate.update == nil && UpdateCheck.noReleases.update == nil, "only an available check carries an update")
+if case .success(let found) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "1.0.0") { check(found.update?.version == v("1.1.0"), "an available check carries its update") } else { check(false, "an available check carries its update") }
+check(Updates.automaticCheckInterval == 24 * 60 * 60, "background checks repeat daily")
 check(Updates.latestReleaseURL(repository: "o/r").absoluteString == "https://api.github.com/repos/o/r/releases/latest", "the latest-release endpoint")
 
 print(failures == 0 ? "\nall Swift model tests passed" : "\n\(failures) FAILED")
