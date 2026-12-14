@@ -110,6 +110,29 @@ export interface DiskDrive {
   internal: boolean;
   solidState: boolean | null;
   protocol: string; // "USB", "Apple Fabric" ...
+  key: string; // what the drive's limits are filed under: macOS names no drive, so this is its model and size
+  usedBytes: number | null; // what all its volumes hold (null when no volume says)
+  usedUnknown: number; // how many volumes could not say, because they are not mounted
   checkedAt: number; // when it was last read; the list is remembered for an hour
   volumes: DiskVolume[];
+}
+
+// When a drive starts to fill up: a level is a share of the drive, or an amount of used space.
+export type SpaceLevel = { percent: number } | { bytes: number };
+
+// Sunny from empty to `cloudy`, cloudy from there to `stormy`, stormy from there to full.
+export interface DiskLimits {
+  cloudy: SpaceLevel;
+  stormy: SpaceLevel;
+}
+
+export type SpaceZone = 'sunny' | 'cloudy' | 'stormy';
+
+// A drive as the dashboard sees it: what was read from it, and where that puts it among its limits.
+export interface DiskDriveStatus extends DiskDrive {
+  limits: DiskLimits; // the ones set for this drive, or the defaults
+  customLimits: boolean; // false: `limits` are the defaults
+  zone: SpaceZone | null; // null when the drive's use is not known
+  cloudyFromBytes: number; // the limits worked out for this drive's size
+  stormyFromBytes: number;
 }

@@ -96,6 +96,14 @@ test('disks: lists real drives with their volumes, mounted or not', async () => 
   assert.equal(recovery.system, true);
   assert.equal(recovery.freeBytes, 1_100_000_000_000); // an unmounted APFS volume still knows its container's free space
 
+  // a drive's key and use: what is filed under, and the sum of its volumes
+  assert.equal(internal.key, 'APPLE SSD AP2048Z · 2000000000000');
+  assert.equal(internal.usedBytes, 15_000_000_000 + 800_000_000_000 + 2_000_000_000);
+  assert.equal(internal.usedUnknown, 0);
+  assert.equal(passport.key, 'My Passport · 4000000000000');
+  assert.equal(passport.usedBytes, 499_000_000_000); // the unmounted partitions have no known use
+  assert.equal(passport.usedUnknown, 2); // the EFI partition and the unmounted one
+
   assert.equal(passport.name, 'My Passport');
   assert.equal(passport.internal, false);
   assert.equal(passport.protocol, 'USB');

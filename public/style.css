@@ -107,6 +107,17 @@ td .cmd { display: block; color: var(--muted); font-size: 0.75rem; max-width: 36
 .disk-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .disk-head .name { flex: 1; }
 .toolbar .spacer { flex: 1; }
+.space { display: grid; gap: 6px; }
+.space-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 0.88rem; }
+.zonebar { position: relative; }
+.zones { display: flex; height: 10px; border-radius: 5px; overflow: hidden; }
+.zones .sunny, .zone-chip.sunny { background: var(--online); }
+.zones .cloudy, .zone-chip.cloudy { background: var(--starting); }
+.zones .stormy, .zone-chip.stormy { background: var(--offline); }
+.zones span { opacity: 0.4; }
+.zonebar .marker { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); }
+.zone-chip { color: #fff; border-color: transparent; font-weight: 600; }
+dialog .level { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 td.mounted { color: var(--online); font-weight: 600; }
 td.unmounted { color: var(--muted); }
 td meter { display: block; width: 100%; min-width: 80px; height: 6px; margin-top: 4px; }

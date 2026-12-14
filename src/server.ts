@@ -7,11 +7,12 @@ import {
   Authenticator, SessionStore, LoginThrottle, hashPassword, saveUser, safeEqual, validateNewLogin,
 } from './auth.ts';
 import type { Session, User } from './auth.ts';
-import type { Features, ProcessRow } from './api.ts';
+import type { DiskDrive, DiskDriveStatus, Features, ProcessRow } from './api.ts';
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
 import { DiskTable } from './disks.ts';
+import { DEFAULT_LIMITS, thresholds, zoneFor } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
 
 // A request body: untrusted, so every field is checked before it is used.
@@ -130,6 +131,7 @@ const ROUTES = {
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
   configPolling: /^\/api\/config\/polling$/,
+  configDiskLimits: /^\/api\/config\/disk-limits$/,
 };
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
@@ -290,6 +292,15 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     return true;
   }
 
+  // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
+  function withLimits(drive: DiskDrive): DiskDriveStatus {
+    const custom = store.diskLimits(drive.key);
+    const limits = custom ?? DEFAULT_LIMITS;
+    const t = thresholds(limits, drive.sizeBytes);
+    const known = drive.usedBytes !== null && drive.sizeBytes > 0;
+    return { ...drive, limits, customLimits: custom !== null, zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
+  }
+
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
     const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
     const uid = process.getuid!();
@@ -371,7 +382,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
       }
-      if (url.pathname === '/api/disks') return send(res, 200, { disks: await disks.drives() });
+      if (url.pathname === '/api/disks') return send(res, 200, { disks: (await disks.drives()).map(withLimits) });
       if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), polling: store.polling, canEdit: features.canEdit });
       return send(res, 404, { error: 'Not found' });
     }
@@ -404,12 +415,12 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     }
 
     if (req.method === 'POST' && ROUTES.disksRefresh.test(url.pathname)) {
-      return send(res, 200, { disks: await disks.reload() });
+      return send(res, 200, { disks: (await disks.reload()).map(withLimits) });
     }
 
     if (req.method === 'POST' && (m = ROUTES.diskRefresh.exec(url.pathname))) {
       const disk = await disks.refresh(m[1]);
-      return disk ? send(res, 200, { disk }) : send(res, 404, { error: 'That disk is no longer connected' });
+      return disk ? send(res, 200, { disk: withLimits(disk) }) : send(res, 404, { error: 'That disk is no longer connected' });
     }
 
     if (req.method === 'POST' && (m = ROUTES.procQuit.exec(url.pathname))) {
@@ -433,6 +444,20 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
         const polling = store.setPolling(body.polling);
         console.log(`${stamp()} poll rates set to dashboard ${polling.dashboardSeconds}s, menu bar ${polling.menuBarSeconds}s by ${session.username} from ${ip}`);
         return send(res, 200, { polling });
+      } catch (err) {
+        return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
+      }
+    }
+
+    if (req.method === 'PUT' && ROUTES.configDiskLimits.test(url.pathname)) {
+      if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
+      const body = await readJson(req);
+      if (!(await confirmPassword(res, ip, body.password))) return undefined;
+      try {
+        const size = (await disks.drives()).find((d) => d.key === body.key)?.sizeBytes ?? null;
+        const limits = store.setDiskLimits(body.key, body.limits ?? null, size);
+        console.log(`${stamp()} disk limits for "${body.key}" ${limits ? `set to ${JSON.stringify(limits)}` : 'back to the defaults'} by ${session.username} from ${ip}`);
+        return send(res, 200, { limits });
       } catch (err) {
         return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
       }

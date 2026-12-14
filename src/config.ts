@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import type { KillScope, Matcher, Polling, StoredApp } from './api.ts';
+import type { DiskLimits, KillScope, Matcher, Polling, SpaceLevel, StoredApp } from './api.ts';
+import { orderProblem } from './limits.ts';
 
 // Untrusted JSON (the config file, or a request body): every field is checked before it is used.
 type Raw = Record<string, any>;
@@ -36,6 +37,7 @@ export interface Config {
   server: ServerSettings;
   apps: App[];
   polling: Polling;
+  diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
 }
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -160,6 +162,41 @@ function validatePolling(polling: Raw | null | undefined, where = 'polling'): Po
   return out as Polling;
 }
 
+function validateLevel(level: Raw | null | undefined, where: string): SpaceLevel {
+  if (!level || typeof level !== 'object' || Array.isArray(level)) fail(`${where} must be an object`);
+  const { percent, bytes } = level;
+  if ((percent === undefined) === (bytes === undefined)) fail(`${where} needs "percent" or "bytes", and not both`);
+  if (percent !== undefined) {
+    if (typeof percent !== 'number' || !(percent > 0 && percent <= 100)) fail(`${where}.percent must be more than 0 and at most 100`);
+    return { percent };
+  }
+  if (!Number.isSafeInteger(bytes) || bytes < 1) fail(`${where}.bytes must be a whole number of bytes, 1 or more`);
+  return { bytes };
+}
+
+// `driveBytes` is the size of the drive these are for, if it's connected right now: it lets a percentage be compared
+// with an amount.
+function validateLimits(limits: Raw | null | undefined, where: string, driveBytes: number | null = null): DiskLimits {
+  if (!limits || typeof limits !== 'object' || Array.isArray(limits)) fail(`${where} must be an object`);
+  const out = { cloudy: validateLevel(limits.cloudy, `${where}.cloudy`), stormy: validateLevel(limits.stormy, `${where}.stormy`) };
+  const problem = orderProblem(out, driveBytes);
+  if (problem) fail(`${where}: ${problem}`);
+  return out;
+}
+
+function validateDiskLimits(raw: Raw | null | undefined, where = 'diskLimits'): Map<string, DiskLimits> {
+  const out = new Map<string, DiskLimits>();
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail(`${where} must be an object`);
+  for (const [key, limits] of Object.entries(raw)) out.set(validateKey(key), validateLimits(limits as Raw, `${where}["${key}"]`));
+  return out;
+}
+
+function validateKey(key: unknown): string {
+  if (typeof key !== 'string' || !key.trim() || key.length > 200) fail('the drive key must be 1 to 200 characters');
+  return key;
+}
+
 function normalize(raw: Raw, baseDir = ROOT): Config {
   if (!raw || typeof raw !== 'object') fail('top level must be an object');
   const server = raw.server || {};
@@ -190,6 +227,7 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
     },
     apps: raw.apps.map((app: Raw, i: number) => validateApp(app, `apps[${i}]`, seen)),
     polling: validatePolling(raw.polling),
+    diskLimits: validateDiskLimits(raw.diskLimits),
   };
 }
 
@@ -240,6 +278,22 @@ class ConfigStore {
 
   get polling(): Polling {
     return this.config.polling;
+  }
+
+  diskLimits(key: string): DiskLimits | null {
+    return this.config.diskLimits.get(key) ?? null;
+  }
+
+  // Sets the limits for one drive, or with `null` puts it back to the defaults. `driveBytes`: see validateLimits().
+  setDiskLimits(key: unknown, input: Raw | null, driveBytes: number | null = null): DiskLimits | null {
+    const name = validateKey(key);
+    const limits = input === null ? null : validateLimits(input, 'limits', driveBytes);
+    const all = new Map(this.config.diskLimits);
+    if (limits) all.set(name, limits);
+    else all.delete(name);
+    const { diskLimits: _old, ...rest } = this.raw;
+    this.write(all.size ? { ...rest, diskLimits: Object.fromEntries(all) } : rest);
+    return limits;
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.

@@ -319,3 +319,46 @@ test('process table reports unreadable ps output instead of returning an empty l
   const broken = new ProcessTable({ runner: async () => ({ stdout: '', stderr: 'ps: Operation not permitted\n', pid: 0, ok: false }) });
   await assert.rejects(broken.snapshot(), /ps failed \(ps: Operation not permitted\)/);
 });
+
+test('disk limits in the config: validated, saved, and put back to the defaults', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-limits-'));
+  try {
+    const file = path.join(dir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ apps: [] }));
+    const store = new ConfigStore(file);
+    assert.equal(store.diskLimits('Stick · 1000'), null);
+
+    const limits = { cloudy: { percent: 60 }, stormy: { bytes: 900e9 } };
+    assert.deepEqual(store.setDiskLimits('Stick · 1000', limits), limits);
+    assert.deepEqual(store.diskLimits('Stick · 1000'), limits);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).diskLimits, { 'Stick · 1000': limits });
+    assert.deepEqual(new ConfigStore(file).diskLimits('Stick · 1000'), limits); // survives a restart
+
+    for (const [bad, message] of [
+      [{ cloudy: { percent: 0 }, stormy: { percent: 90 } }, /cloudy.percent/],
+      [{ cloudy: { percent: 70 }, stormy: { percent: 101 } }, /stormy.percent/],
+      [{ cloudy: { percent: 70 }, stormy: {} }, /percent" or "bytes/],
+      [{ cloudy: { percent: 70, bytes: 5 }, stormy: { percent: 90 } }, /not both/],
+      [{ cloudy: { bytes: 1.5 }, stormy: { bytes: 9 } }, /whole number/],
+      [{ cloudy: { percent: 90 }, stormy: { percent: 70 } }, /higher/],
+      [{ cloudy: { percent: 70 } }, /stormy/],
+      [[], /must be an object/],
+    ] as const) {
+      assert.throws(() => store.setDiskLimits('Stick · 1000', bad as object), message);
+    }
+    assert.throws(() => store.setDiskLimits('', limits), /drive key/);
+    // a percentage against an amount is checked when the drive's size is known
+    assert.throws(() => store.setDiskLimits('Stick · 1000', { cloudy: { percent: 50 }, stormy: { bytes: 400e9 } }, 1e12), /higher/);
+    assert.deepEqual(store.diskLimits('Stick · 1000'), limits); // none of the bad ones were saved
+
+    assert.equal(store.setDiskLimits('Stick · 1000', null), null);
+    assert.equal(store.diskLimits('Stick · 1000'), null);
+    assert.equal('diskLimits' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+    // a key that is also a JavaScript property name is just a name
+    store.setDiskLimits('__proto__', limits);
+    assert.deepEqual(store.diskLimits('__proto__'), limits);
+    assert.throws(() => normalize({ apps: [], diskLimits: { x: { cloudy: { percent: 9 }, stormy: { percent: 5 } } } }), /higher/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

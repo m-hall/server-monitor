@@ -186,13 +186,18 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
     // a disk formatted without a partition map is a volume all by itself
     if (!disk.Partitions?.length && (disk.VolumeName || disk.MountPoint)) volumes.push(plainVolume(disk));
 
+    const name = info.MediaName?.trim() || disk.DeviceIdentifier;
+    const size = disk.Size ?? 0;
     drives.push({
       id: disk.DeviceIdentifier,
-      name: info.MediaName?.trim() || disk.DeviceIdentifier,
-      sizeBytes: disk.Size ?? 0,
+      name,
+      sizeBytes: size,
       internal: info.Internal ?? false,
       solidState: info.SolidState ?? null,
       protocol: info.BusProtocol ?? '',
+      key: `${name} · ${size}`,
+      usedBytes: null, // worked out by fillSpace(), once the volumes have been asked
+      usedUnknown: 0,
       checkedAt,
       volumes,
     });
@@ -200,7 +205,7 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
   return drives.sort(byPosition);
 }
 
-// What each mounted volume has used and has left, asked of the file system itself.
+// What each mounted volume has used and has left, asked of the file system itself, and so what each drive has used.
 async function fillSpace(drives: DiskDrive[], reader: DiskReader): Promise<void> {
   const mounted = drives.flatMap((d) => d.volumes).filter((v) => v.mountPoint !== null);
   await Promise.all(mounted.map(async (v) => {
@@ -210,6 +215,10 @@ async function fillSpace(drives: DiskDrive[], reader: DiskReader): Promise<void>
     if (v.usedBytes === null) v.usedBytes = Math.max(0, space.totalBytes - space.freeBytes);
     if (!v.shared && space.totalBytes > 0) v.sizeBytes = space.totalBytes;
   }));
+  for (const d of drives) {
+    d.usedBytes = d.volumes.some((v) => v.usedBytes !== null) ? d.volumes.reduce((sum, v) => sum + (v.usedBytes ?? 0), 0) : null;
+    d.usedUnknown = d.volumes.filter((v) => v.usedBytes === null).length;
+  }
 }
 
 class DiskTable {

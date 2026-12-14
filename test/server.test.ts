@@ -117,7 +117,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   const noCsrf = { Cookie: cookie };
   const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
   for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
-    ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
+    ['PUT', '/api/config/disk-limits'], ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
     ['PUT', '/api/config/apps/x'], ['PUT', '/api/config/polling'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
     assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
     assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
@@ -257,6 +257,55 @@ test('disks can be refreshed one at a time or all together', async (t) => {
   const all = await send('POST', '/api/disks/refresh', {});
   assert.deepEqual(all.json.disks.map((d: any) => d.id), ['disk9', 'disk10']);
   assert.equal((await get('/api/disks')).json.disks.length, 2);
+});
+
+test('disk limits: defaults, custom levels, and the zone the drive is in', async (t) => {
+  let used = 700; // of a 1000 byte drive
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: [{
+        DeviceIdentifier: 'disk9', Size: 1000,
+        Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }],
+      }],
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ MediaName: 'Stick', Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 1000, freeBytes: 1000 - used }),
+  };
+  const { get, send, store, file } = await boot(t, { disks: new DiskTable({ reader }) });
+  const stick = async () => (await get('/api/disks')).json.disks[0];
+
+  let d = await stick();
+  assert.equal(d.key, 'Stick · 1000');
+  assert.deepEqual(d.limits, { cloudy: { percent: 80 }, stormy: { percent: 95 } }); // the defaults
+  assert.equal(d.customLimits, false);
+  assert.deepEqual([d.cloudyFromBytes, d.stormyFromBytes, d.usedBytes, d.zone], [800, 950, 700, 'sunny']);
+
+  const limits = { cloudy: { percent: 50 }, stormy: { bytes: 650 } };
+  const put = (body: object) => send('PUT', '/api/config/disk-limits', body);
+  assert.equal((await put({ key: d.key, limits })).status, 403); // no password
+  assert.equal((await put({ key: d.key, limits, password: 'nope' })).status, 403);
+  assert.equal(store.diskLimits(d.key), null);
+  const bad = await put({ key: d.key, limits: { cloudy: { percent: 90 }, stormy: { bytes: 650 } }, password: PASSWORD });
+  assert.equal(bad.status, 400); // 90% of this drive is above 650 bytes
+  assert.match(bad.json.error, /higher/);
+
+  assert.equal((await put({ key: d.key, limits, password: PASSWORD })).status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).diskLimits, { 'Stick · 1000': limits });
+  d = await stick(); // the disk list is remembered, but the limits are not
+  assert.equal(d.customLimits, true);
+  assert.deepEqual([d.cloudyFromBytes, d.stormyFromBytes, d.zone], [500, 650, 'stormy']); // 700 used
+
+  used = 600;
+  d = (await send('POST', '/api/disks/disk9/refresh', {})).json.disk;
+  assert.equal(d.zone, 'cloudy');
+  used = 100;
+  assert.equal((await send('POST', '/api/disks/disk9/refresh', {})).json.disk.zone, 'sunny');
+
+  assert.equal((await put({ key: d.key, limits: null, password: PASSWORD })).status, 200); // back to the defaults
+  d = await stick();
+  assert.equal(d.customLimits, false);
+  assert.equal(d.cloudyFromBytes, 800);
 });
 
 test('disk list says why it failed', async (t) => {

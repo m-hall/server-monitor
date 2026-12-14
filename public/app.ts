@@ -1,4 +1,4 @@
-import type { AppStatus, DiskDrive, DiskVolume, Features, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
+import type { AppStatus, DiskDriveStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
 // Every element looked up here is in index.html; say what kind it is where it matters (a dialog, a form, an input).
@@ -16,7 +16,7 @@ const state: {
   apps: AppStatus[];
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
   procs: ProcessRow[];
-  disks: DiskDrive[];
+  disks: DiskDriveStatus[];
   expanded: Set<string>;
   editingId: string | null;
   pollMs: number;
@@ -352,7 +352,7 @@ function renderDisks(): void {
   $('disks').replaceChildren(...cards);
 }
 
-function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
+function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const card = el('div', 'card disk');
   const head = el('div', 'disk-head');
   const title = el('div', 'name', drive.name);
@@ -360,8 +360,10 @@ function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
   for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
   const refresh = button('Refresh', 'small', () => refreshDisk(drive, refresh));
   refresh.title = 'Read this disk again. The list is otherwise remembered for an hour.';
-  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`), refresh);
-  card.append(head);
+  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  if (state.features.canEdit) head.append(button('Limits', 'small', () => openLimits(drive)));
+  head.append(refresh);
+  card.append(head, spaceSummary(drive));
 
   const volumes = drive.volumes.filter((v) => showSystem || !v.system);
   const hidden = drive.volumes.length - volumes.length;
@@ -384,7 +386,48 @@ function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
   return card;
 }
 
-async function refreshDisk(drive: DiskDrive, trigger: HTMLButtonElement): Promise<void> {
+const ZONES = { sunny: '\u2600\uFE0F Sunny', cloudy: '\u2601\uFE0F Cloudy', stormy: '\u26C8\uFE0F Stormy' } as const;
+
+// How full the drive is, and which of its three zones that is: sunny up to the cloudy level, cloudy up to the stormy
+// level, and stormy from there to full.
+function spaceSummary(drive: DiskDriveStatus): HTMLDivElement {
+  const box = el('div', 'space');
+  const line = el('div', 'space-line');
+  const { zone, usedBytes, sizeBytes } = drive;
+  if (zone) line.append(el('span', `badge zone-chip ${zone}`, ZONES[zone]));
+  if (usedBytes === null || sizeBytes === 0) {
+    line.append(el('span', 'sub', 'How much of this drive is used is not known.'));
+    box.append(line);
+    return box;
+  }
+  const share = (bytes: number) => `${Math.round((bytes / sizeBytes) * 100)}%`;
+  line.append(el('span', '', `${formatBytes(usedBytes)} used of ${formatBytes(sizeBytes)} (${share(usedBytes)})`));
+  const levels = `cloudy from ${formatBytes(drive.cloudyFromBytes)} (${share(drive.cloudyFromBytes)}), stormy from ${formatBytes(drive.stormyFromBytes)} (${share(drive.stormyFromBytes)})`;
+  line.append(el('span', 'sub', `${levels}${drive.customLimits ? '' : ' \u00b7 default limits'}`));
+  box.append(line);
+
+  const clamp = (bytes: number) => Math.min(100, Math.max(0, (bytes / sizeBytes) * 100));
+  const [cloudy, stormy] = [clamp(drive.cloudyFromBytes), clamp(drive.stormyFromBytes)];
+  const zones = el('div', 'zones');
+  for (const [name, width] of [['sunny', cloudy], ['cloudy', stormy - cloudy], ['stormy', 100 - stormy]] as const) {
+    const segment = el('span', name);
+    segment.style.width = `${width}%`; // set from script: the page's content security policy forbids style attributes
+    zones.append(segment);
+  }
+  const marker = el('span', 'marker');
+  marker.style.left = `${clamp(usedBytes)}%`;
+  const bar = el('div', 'zonebar');
+  bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', `${formatBytes(usedBytes)} used of ${formatBytes(sizeBytes)}: ${zone}`);
+  bar.append(zones, marker);
+  box.append(bar);
+  if (drive.usedUnknown) {
+    box.append(el('div', 'sub', `Leaves out ${drive.usedUnknown} volume${drive.usedUnknown === 1 ? '' : 's'} that ${drive.usedUnknown === 1 ? 'is' : 'are'} not mounted, so ${drive.usedUnknown === 1 ? 'its' : 'their'} use is not known.`));
+  }
+  return box;
+}
+
+async function refreshDisk(drive: DiskDriveStatus, trigger: HTMLButtonElement): Promise<void> {
   trigger.disabled = true;
   try {
     const { disk } = await api(`/api/disks/${encodeURIComponent(drive.id)}/refresh`, { method: 'POST', body: {} });
@@ -441,6 +484,69 @@ function volumeRow(v: DiskVolume): HTMLTableRowElement {
   tr.append(name, status, mountPoint, usage, el('td', 'num', free), size);
   return tr;
 }
+
+// ---------- disk limits ----------
+
+const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown as {
+  cloudyValue: HTMLInputElement;
+  cloudyUnit: HTMLSelectElement;
+  stormyValue: HTMLInputElement;
+  stormyUnit: HTMLSelectElement;
+  password: HTMLInputElement;
+};
+
+const UNIT_BYTES = { GB: 1e9, TB: 1e12 } as const;
+let limitsFor: DiskDriveStatus | null = null;
+
+function showLevel(level: SpaceLevel, value: HTMLInputElement, unit: HTMLSelectElement): void {
+  if ('percent' in level) {
+    value.value = String(level.percent);
+    unit.value = '%';
+  } else {
+    unit.value = level.bytes >= UNIT_BYTES.TB ? 'TB' : 'GB';
+    value.value = String(+(level.bytes / UNIT_BYTES[unit.value as 'GB' | 'TB']).toFixed(3));
+  }
+}
+
+function readLevel(value: HTMLInputElement, unit: HTMLSelectElement): SpaceLevel {
+  const n = Number(value.value);
+  return unit.value === '%' ? { percent: n } : { bytes: Math.round(n * UNIT_BYTES[unit.value as 'GB' | 'TB']) };
+}
+
+function openLimits(drive: DiskDriveStatus): void {
+  const f = limitsForm();
+  limitsFor = drive;
+  $('limits-title').textContent = `Space limits: ${drive.name}`;
+  $('limits-hint').textContent = drive.usedBytes === null
+    ? `${formatBytes(drive.sizeBytes)} drive. ${drive.customLimits ? '' : 'These are the defaults.'}`
+    : `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)}. ${drive.customLimits ? '' : 'These are the defaults.'}`;
+  $('limits-error').textContent = '';
+  $('limits-reset').hidden = !drive.customLimits;
+  showLevel(drive.limits.cloudy, f.cloudyValue, f.cloudyUnit);
+  showLevel(drive.limits.stormy, f.stormyValue, f.stormyUnit);
+  $<HTMLDialogElement>('limits-dialog').showModal();
+  f.cloudyValue.focus();
+}
+
+async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
+  $('limits-error').textContent = '';
+  try {
+    await api('/api/config/disk-limits', { method: 'PUT', body: { key: limitsFor!.key, limits, password: limitsForm().password.value } });
+    $<HTMLDialogElement>('limits-dialog').close();
+    refresh();
+  } catch (err) {
+    $('limits-error').textContent = (err as Error).message;
+  }
+}
+
+$('limits-cancel').addEventListener('click', () => $<HTMLDialogElement>('limits-dialog').close());
+$('limits-reset').addEventListener('click', () => saveLimits(null));
+$<HTMLDialogElement>('limits-dialog').addEventListener('close', () => { limitsForm().password.value = ''; });
+$<HTMLFormElement>('limits-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const f = limitsForm();
+  saveLimits({ cloudy: readLevel(f.cloudyValue, f.cloudyUnit), stormy: readLevel(f.stormyValue, f.stormyUnit) });
+});
 
 // ---------- editor ----------
 

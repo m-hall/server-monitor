@@ -272,6 +272,35 @@ shows up. A drive that has been unplugged disappears when you refresh it.
 Read-only: it only reads, and nothing on this tab can mount, unmount or erase anything. The information comes from
 `diskutil`, and the space from the file system itself, so it is the same as Finder and Disk Utility show.
 
+### Sunny, cloudy and stormy
+
+Each drive is in one of three zones, by how much of it is used (the total of what its volumes hold):
+
+- ☀️ **sunny**: from empty up to the first level,
+- ☁️ **cloudy**: from the first level up to the second,
+- ⛈️ **stormy**: from the second level up to full.
+
+Drives start with the defaults, **80%** and **95%**. **Limits** on a drive sets its own. Each level is either a **share of
+the drive** (`%`) or an **amount of used space** (GB or TB, counted in thousands as Finder does), and the two can be
+different kinds, for example cloudy at 70% and stormy at 1.8 TB. The stormy level has to be higher than the cloudy one.
+Saving asks for your password, like other settings, and **Use the defaults** puts a drive back. A bar shows the three
+zones with a marker for where the drive is now.
+
+macOS gives drives no serial number, so the limits are filed under the drive's model name and size (for example
+`APPLE SSD AP2048Z · 2001111162880`). They follow a drive across reboots and ports, but two identical drives share
+one setting. They are stored in `config.json` as `diskLimits`:
+
+```json
+"diskLimits": {
+  "My Passport · 4000000000000": { "cloudy": { "percent": 70 }, "stormy": { "bytes": 3600000000000 } }
+}
+```
+
+Volumes that aren't mounted can't say how much they hold, so they are left out of a drive's total. The tab says so
+when that happens.
+
+### Other details
+
 - Disk images (installers, the Xcode simulators) are mounted like disks but aren't hardware, so they're left out.
 - APFS volumes share one pool of space. For them, *Used* is what that volume holds, and *Free* and *Size* are the whole
   container's, the same as Finder.

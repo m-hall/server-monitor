@@ -192,6 +192,47 @@
     </form>
   </dialog>
 
+  <dialog id="limits-dialog">
+    <form id="limits-form" method="dialog" autocomplete="off">
+      <h2 id="limits-title">Space limits</h2>
+      <p id="limits-hint" class="hint"></p>
+      <fieldset>
+        <legend>&#9729;&#65039; Cloudy from</legend>
+        <div class="level">
+          <input name="cloudyValue" type="number" min="0" step="any" required aria-label="Cloudy level">
+          <select name="cloudyUnit" aria-label="Cloudy level unit">
+            <option value="%">% of the drive</option>
+            <option value="GB">GB used</option>
+            <option value="TB">TB used</option>
+          </select>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>&#9928;&#65039; Stormy from</legend>
+        <div class="level">
+          <input name="stormyValue" type="number" min="0" step="any" required aria-label="Stormy level">
+          <select name="stormyUnit" aria-label="Stormy level unit">
+            <option value="%">% of the drive</option>
+            <option value="GB">GB used</option>
+            <option value="TB">TB used</option>
+          </select>
+        </div>
+      </fieldset>
+      <p class="hint">Below the cloudy level the drive is &#9728;&#65039; sunny. Each level is either a share of the drive
+        or an amount of used space (GB and TB are 1000-based, as Finder counts them).</p>
+      <label>Confirm your password to save
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="limits-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button id="limits-reset" type="button">Use the defaults</button>
+        <span class="spacer"></span>
+        <button id="limits-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <script type="module" src="/app.js"></script>
 </body>
 </html>
