@@ -7,6 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var latest: StatusResponse?      // nil whenever the server can't be reached
     private var polling = false
     private var pollTimer: Timer?
+    private var pollInterval = Summary.defaultPollSeconds
     private var sigtermSource: DispatchSourceSignal?
     private var openedSetupThisRun = false
     private var wasInSetup = false
@@ -37,7 +38,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.poll() }
 
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.poll() }
+        schedulePolling(every: pollInterval)
 
         // With no login yet the server starts in setup mode (see Paths.nodeEnvironment), and the first status
         // report tells us to open the create-login page in the browser (see handleStatus).
@@ -74,6 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: status polling
 
+    private func schedulePolling(every seconds: TimeInterval) {
+        pollInterval = seconds
+        pollTimer?.invalidate()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in self?.poll() }
+    }
+
     private func poll() {
         guard !polling else { return }
         polling = true
@@ -94,6 +101,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// create-login page in the browser; when it's been created, offer the login item.
     private func handleStatus() {
         guard let status = latest else { return }
+        // the rate is set from the dashboard's Settings, so follow whatever the server last said
+        if let seconds = Summary.pollInterval(reported: status.pollSeconds), seconds != pollInterval { schedulePolling(every: seconds) }
         let needsSetup = status.needsSetup == true
         if needsSetup && !openedSetupThisRun {
             openedSetupThisRun = true

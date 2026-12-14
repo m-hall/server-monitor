@@ -54,7 +54,7 @@ function main() {
     if (!user) console.log('No login yet: waiting for it to be created from the app (setup mode).');
 
     if (process.env.MONITOR_CONTROL_SOCKET) {
-      control = createControlServer({ manager: server.manager, settings: config.server, tls, needsSetup: () => server.needsSetup() });
+      control = createControlServer({ manager: server.manager, settings: config.server, store, tls, needsSetup: () => server.needsSetup() });
       try {
         await control.listen(process.env.MONITOR_CONTROL_SOCKET);
         console.log(`Control socket: ${process.env.MONITOR_CONTROL_SOCKET}`);

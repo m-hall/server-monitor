@@ -14,6 +14,7 @@ struct StatusResponse: Decodable, Equatable {
     let port: Int
     let selfSigned: Bool
     let needsSetup: Bool?   // true on a brand-new install, until the first login is created in the browser
+    let pollSeconds: Double?   // how often to ask again; set from the dashboard's Settings (nil from an older server)
     let apps: [Service]
 }
 
@@ -27,6 +28,15 @@ enum Health: Equatable {
 }
 
 enum Summary {
+    /// How often the menu bar app asks the server for status until the server says otherwise.
+    static let defaultPollSeconds: TimeInterval = 3
+
+    /// The interval the server asked for, kept within what it allows (1 second to an hour); nil when it didn't say.
+    static func pollInterval(reported: Double?) -> TimeInterval? {
+        guard let reported, reported.isFinite else { return nil }
+        return min(3600, max(1, reported))
+    }
+
     static func health(of services: [Service]) -> Health {
         if services.isEmpty { return .none }
         let states = Set(services.map(\.status))

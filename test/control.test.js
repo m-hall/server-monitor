@@ -78,6 +78,7 @@ test('control socket reports status and starts services', async (t) => {
   assert.equal(status.status, 200);
   assert.equal(status.json.port, port);
   assert.equal(status.json.selfSigned, true);
+  assert.equal(status.json.pollSeconds, 3); // how often the menu bar app should ask (Settings changes it)
   assert.deepEqual(status.json.apps.map((a) => [a.id, a.status, a.canStart]), [['echo', 'offline', true], ['nostart', 'offline', false]]);
   assert.equal('processes' in status.json.apps[0], false); // only what the menu needs
 

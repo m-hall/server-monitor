@@ -219,6 +219,19 @@ the colour of its icon. Untick it for a service you only want to look at occasio
 dashboard asks, which is while the dashboard is open, and it shows a **dashboard only** badge there. It never appears
 in the menu bar menu or changes the icon, so a service that's often down on purpose doesn't leave it orange.
 
+### How often things are checked
+
+**Settings** (top right of the dashboard, password to save) sets two rates, in seconds, from 1 to 3600:
+
+| | Default | |
+| --- | --- | --- |
+| Dashboard | `5` | how often the dashboard refreshes while it's open. Services set to dashboard only are checked at this rate, and only then |
+| Menu bar | `3` | how often the menu bar app checks the services that count toward its status. This runs the whole time the app is running, so a bigger number means less background work |
+
+They take effect straight away, with no restart: open dashboards pick up a change on their next refresh and the menu
+bar app on its next check. They're stored as `polling.dashboardSeconds` and `polling.menuBarSeconds` in `config.json`.
+When both are checking at about the same moment they share one check of each service rather than doing it twice.
+
 ## Processes tab
 
 Lists processes (yours by default; untick **Only mine** to see everything, read-only for other users). Shows pid,

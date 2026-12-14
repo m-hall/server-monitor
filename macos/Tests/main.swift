@@ -31,6 +31,16 @@ check(decoded?.apps.first?.name == "A" && decoded?.port == 8443 && decoded?.need
 let older = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[]}"#
 check((try? JSONDecoder().decode(StatusResponse.self, from: Data(older.utf8)))?.needsSetup == nil, "decodes a status without needsSetup (older server)")
 
+// the poll rate the server asks for
+let withRate = #"{"version":"1.0.0","port":8443,"selfSigned":true,"pollSeconds":10,"apps":[]}"#
+check((try? JSONDecoder().decode(StatusResponse.self, from: Data(withRate.utf8)))?.pollSeconds == 10, "decodes pollSeconds")
+check(decoded?.pollSeconds == nil, "decodes a status without pollSeconds (older server)")
+check(Summary.pollInterval(reported: 10) == 10, "poll interval: the reported rate is used")
+check(Summary.pollInterval(reported: nil) == nil, "poll interval: none reported -> keep the current one")
+check(Summary.pollInterval(reported: 0) == 1 && Summary.pollInterval(reported: -5) == 1, "poll interval: never faster than every second")
+check(Summary.pollInterval(reported: 99999) == 3600, "poll interval: never slower than every hour")
+check(Summary.pollInterval(reported: .nan) == nil, "poll interval: nonsense is ignored")
+
 // URLs the app opens
 let setup = Summary.setupURL(port: 9000, token: "tok_en-123", username: "Mia Hall & co")
 check(setup.scheme == "https" && setup.host == "localhost" && setup.port == 9000 && setup.path == "/setup", "setup URL targets https://localhost:<port>/setup")

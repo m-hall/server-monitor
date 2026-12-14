@@ -9,7 +9,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { version } = require('../package.json');
 
-function createControlServer({ manager, settings, tls, needsSetup = () => false }) {
+function createControlServer({ manager, settings, store, tls, needsSetup = () => false }) {
   const send = (res, status, body) => {
     const payload = JSON.stringify(body);
     res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) });
@@ -26,6 +26,7 @@ function createControlServer({ manager, settings, tls, needsSetup = () => false 
           port: settings.port,
           selfSigned: tls.selfSigned,
           needsSetup: needsSetup(),
+          pollSeconds: store.polling.menuBarSeconds, // changed from the dashboard; the menu bar app follows it
           apps: apps.map(({ id, name, status, detail, canStart }) => ({ id, name, status, detail, canStart })),
         });
       }

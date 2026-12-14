@@ -7,6 +7,8 @@ const ROOT = path.resolve(__dirname, '..');
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const KILL_SCOPES = ['any', 'apps', 'off'];
 const DEFAULT_GRACE_SECONDS = 30;
+// How often each kind of client asks for fresh statuses, in seconds. Changed live from the dashboard's settings.
+const DEFAULT_POLLING = { dashboardSeconds: 5, menuBarSeconds: 3 };
 
 function fail(msg) {
   throw new Error(`config: ${msg}`);
@@ -111,6 +113,18 @@ function serializeApp(app) {
   return out;
 }
 
+function validatePolling(polling, where = 'polling') {
+  if (polling === undefined || polling === null) return { ...DEFAULT_POLLING };
+  if (typeof polling !== 'object' || Array.isArray(polling)) fail(`${where} must be an object`);
+  const out = {};
+  for (const [key, fallback] of Object.entries(DEFAULT_POLLING)) {
+    const value = polling[key] === undefined ? fallback : polling[key];
+    if (!Number.isInteger(value) || value < 1 || value > 3600) fail(`${where}.${key} must be a whole number of seconds, 1 to 3600`);
+    out[key] = value;
+  }
+  return out;
+}
+
 function normalize(raw, baseDir = ROOT) {
   if (!raw || typeof raw !== 'object') fail('top level must be an object');
   const server = raw.server || {};
@@ -139,6 +153,7 @@ function normalize(raw, baseDir = ROOT) {
       },
     },
     apps: raw.apps.map((app, i) => validateApp(app, `apps[${i}]`, seen)),
+    polling: validatePolling(raw.polling),
   };
 }
 
@@ -183,15 +198,28 @@ class ConfigStore {
     return this.config.apps.map(serializeApp);
   }
 
+  get polling() {
+    return this.config.polling;
+  }
+
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.
-  commit(apps) {
-    const candidate = { ...this.raw, apps };
+  write(candidate) {
     const config = normalize(candidate, path.dirname(this.file));
     const tmp = `${this.file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(candidate, null, 2)}\n`);
     fs.renameSync(tmp, this.file);
     this.raw = candidate;
     this.config = config;
+  }
+
+  commit(apps) {
+    this.write({ ...this.raw, apps });
+  }
+
+  setPolling(input) {
+    const polling = validatePolling(input, 'polling');
+    this.write({ ...this.raw, polling });
+    return polling;
   }
 
   upsert(id, appInput) {

@@ -85,6 +85,7 @@ const ROUTES = {
   appQuit: new RegExp(`^/api/apps/${ID}/quit$`),
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
+  configPolling: /^\/api\/config\/polling$/,
 };
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
@@ -312,11 +313,14 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
 
     if (req.method === 'GET') {
       if (url.pathname === '/api/me') return send(res, 200, { username: session.username, csrf: session.csrf, features });
-      if (url.pathname === '/api/apps') return send(res, 200, { apps: await manager.status() });
+      if (url.pathname === '/api/apps') {
+        // the poll rate rides along, so every open dashboard follows a change within one refresh
+        return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds });
+      }
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
       }
-      if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), canEdit: features.canEdit });
+      if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), polling: store.polling, canEdit: features.canEdit });
       return send(res, 404, { error: 'Not found' });
     }
 
@@ -358,6 +362,19 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       if (!result.ok) return send(res, 409, { error: result.error });
       console.log(`${stamp()} ${result.signal} ${result.name}(${result.pid}) by ${session.username} from ${ip}`);
       return send(res, 200, result);
+    }
+
+    if (req.method === 'PUT' && ROUTES.configPolling.test(url.pathname)) {
+      if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
+      const body = await readJson(req);
+      if (!(await confirmPassword(res, ip, body.password))) return undefined;
+      try {
+        const polling = store.setPolling(body.polling);
+        console.log(`${stamp()} poll rates set to dashboard ${polling.dashboardSeconds}s, menu bar ${polling.menuBarSeconds}s by ${session.username} from ${ip}`);
+        return send(res, 200, { polling });
+      } catch (err) {
+        return send(res, 400, { error: err.message.replace(/^config: /, '') });
+      }
     }
 
     if ((m = ROUTES.configApp.exec(url.pathname)) && (req.method === 'PUT' || req.method === 'DELETE')) {

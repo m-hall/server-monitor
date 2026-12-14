@@ -1,6 +1,6 @@
 'use strict';
 
-const POLL_MS = 5000;
+const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
 const $ = (id) => document.getElementById(id);
 
 const state = {
@@ -12,6 +12,7 @@ const state = {
   procs: [],
   expanded: new Set(),
   editingId: null,
+  pollMs: DEFAULT_POLL_MS,
 };
 let timer = null;
 
@@ -108,6 +109,7 @@ function showDashboard() {
   $('login').hidden = true;
   $('dashboard').hidden = false;
   $('add-service').hidden = !state.features.canEdit;
+  $('settings').hidden = !state.features.canEdit;
   selectTab(state.tab);
 }
 
@@ -124,8 +126,9 @@ async function refresh() {
   clearTimeout(timer);
   try {
     if (state.tab === 'services') {
-      const [{ apps }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
+      const [{ apps, pollSeconds }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
       state.apps = apps;
+      if (pollSeconds) state.pollMs = pollSeconds * 1000; // changed in Settings, here or on another device
       state.rawApps = new Map(config.apps.map((a) => [a.id, a]));
       renderServices();
     } else {
@@ -137,7 +140,7 @@ async function refresh() {
   } catch (err) {
     if (err.status !== 401) banner(err.status ? err.message : `Cannot reach the server: ${err.message}`);
   }
-  if (!$('dashboard').hidden) timer = setTimeout(refresh, POLL_MS);
+  if (!$('dashboard').hidden) timer = setTimeout(refresh, state.pollMs);
 }
 
 // ---------- services ----------
@@ -425,6 +428,47 @@ $('editor-delete').addEventListener('click', async () => {
 $('editor').addEventListener('close', () => {
   fields().password.value = ''; // never leave the password sitting in the DOM
   delete fields().id.dataset.touched;
+});
+
+// ---------- settings ----------
+
+const settingsForm = () => $('settings-form').elements;
+
+async function openSettings() {
+  $('settings-error').textContent = '';
+  try {
+    const { polling } = await api('/api/config');
+    settingsForm().dashboardSeconds.value = polling.dashboardSeconds;
+    settingsForm().menuBarSeconds.value = polling.menuBarSeconds;
+  } catch (err) {
+    banner(`Could not load settings: ${err.message}`);
+    return;
+  }
+  $('settings-dialog').showModal();
+  settingsForm().dashboardSeconds.focus();
+}
+
+$('settings').addEventListener('click', openSettings);
+$('settings-cancel').addEventListener('click', () => $('settings-dialog').close());
+$('settings-dialog').addEventListener('close', () => { settingsForm().password.value = ''; });
+$('settings-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const f = settingsForm();
+  $('settings-error').textContent = '';
+  try {
+    const { polling } = await api('/api/config/polling', {
+      method: 'PUT',
+      body: {
+        polling: { dashboardSeconds: Number(f.dashboardSeconds.value), menuBarSeconds: Number(f.menuBarSeconds.value) },
+        password: f.password.value,
+      },
+    });
+    state.pollMs = polling.dashboardSeconds * 1000;
+    $('settings-dialog').close();
+    refresh(); // restarts the timer at the new rate
+  } catch (err) {
+    $('settings-error').textContent = err.message;
+  }
 });
 
 // ---------- wiring ----------

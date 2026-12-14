@@ -6,7 +6,7 @@ const { spawn } = require('node:child_process');
 const { runCheck } = require('./checks');
 const { processHealth, ProcessListError } = require('./procs');
 
-const CACHE_MS = 2000;
+const MAX_CACHE_MS = 2000;
 
 function summarize(p) {
   return {
@@ -45,9 +45,16 @@ class AppManager {
     return Promise.all(apps.map((app) => this.cachedStatusOf(app)));
   }
 
+  // Long enough that the dashboard and the menu bar polling at about the same moment share one check, short enough
+  // that it never hides a fast poll rate: half the quicker of the two intervals, at most 2 seconds.
+  cacheMs() {
+    const { dashboardSeconds, menuBarSeconds } = this.store.polling;
+    return Math.min(MAX_CACHE_MS, Math.min(dashboardSeconds, menuBarSeconds) * 500);
+  }
+
   cachedStatusOf(app) {
     const hit = this.cache.get(app.id);
-    if (hit && Date.now() - hit.at < CACHE_MS) return hit.promise;
+    if (hit && Date.now() - hit.at < this.cacheMs()) return hit.promise;
     const promise = this.statusOf(app);
     this.cache.set(app.id, { at: Date.now(), promise });
     return promise;

@@ -78,6 +78,36 @@ test('ConfigStore persists edits atomically and rejects invalid ones untouched',
   }
 });
 
+test('poll rates default to 5s (dashboard) and 3s (menu bar), and are validated and persisted', () => {
+  assert.deepEqual(normalize({ apps: [] }).polling, { dashboardSeconds: 5, menuBarSeconds: 3 });
+  assert.deepEqual(normalize({ apps: [], polling: { menuBarSeconds: 30 } }).polling, { dashboardSeconds: 5, menuBarSeconds: 30 });
+  for (const bad of [0, -1, 1.5, 3601, '5', null, NaN]) {
+    assert.throws(() => normalize({ apps: [], polling: { dashboardSeconds: bad } }), /dashboardSeconds/, `rejects ${bad}`);
+  }
+  assert.throws(() => normalize({ apps: [], polling: 5 }), /polling must be an object/);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
+  try {
+    const file = path.join(dir, 'config.json');
+    const store = new ConfigStore(file);
+    store.upsert('a', { id: 'a', name: 'A', check: { type: 'port', port: 80 } });
+    assert.deepEqual(store.setPolling({ dashboardSeconds: 10, menuBarSeconds: 60 }), { dashboardSeconds: 10, menuBarSeconds: 60 });
+    assert.deepEqual(store.polling, { dashboardSeconds: 10, menuBarSeconds: 60 });
+    const reloaded = new ConfigStore(file);
+    assert.deepEqual(reloaded.polling, { dashboardSeconds: 10, menuBarSeconds: 60 }); // survives a reload
+    assert.equal(reloaded.apps.length, 1); // and doesn't disturb the services
+    store.upsert('b', { id: 'b', name: 'B', check: { type: 'port', port: 81 } });
+    assert.deepEqual(new ConfigStore(file).polling, { dashboardSeconds: 10, menuBarSeconds: 60 }); // service edits keep it
+
+    const before = fs.readFileSync(file, 'utf8');
+    assert.throws(() => store.setPolling({ dashboardSeconds: 0, menuBarSeconds: 3 }), /dashboardSeconds/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.deepEqual(store.polling, { dashboardSeconds: 10, menuBarSeconds: 60 });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('affectsStatus is kept in the file only when it is switched off', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
   try {
@@ -120,6 +150,21 @@ test('apps that do not affect the status are only checked when everything is ask
   const all = await manager.status();
   assert.deepEqual(all.map((a) => [a.id, a.status, a.affectsStatus]), [['counted', 'online', true], ['dashboard', 'online', false]]);
   assert.deepEqual(hits, { counted: 1, dashboard: 1 }, 'the app checked a moment ago was reused, not checked again');
+});
+
+test('status results are reused only for as long as the poll rates make sensible', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
+  try {
+    const store = new ConfigStore(path.join(dir, 'config.json'));
+    const manager = new AppManager(store, { matching: async () => [] }, dir);
+    assert.equal(manager.cacheMs(), 1500); // defaults: half of the quicker (3s) interval
+    store.setPolling({ dashboardSeconds: 1, menuBarSeconds: 30 });
+    assert.equal(manager.cacheMs(), 500); // a 1s poll isn't answered from a 2s old result
+    store.setPolling({ dashboardSeconds: 60, menuBarSeconds: 30 });
+    assert.equal(manager.cacheMs(), 2000); // capped
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('port check', async () => {

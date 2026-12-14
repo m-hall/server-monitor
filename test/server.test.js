@@ -109,7 +109,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   const noCsrf = { Cookie: cookie };
   const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
   for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
-    ['PUT', '/api/config/apps/x'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
+    ['PUT', '/api/config/apps/x'], ['PUT', '/api/config/polling'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
     assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
     assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
   }
@@ -288,6 +288,35 @@ test('editing services from the UI needs the password and persists', async (t) =
   assert.deepEqual((await get('/api/apps')).json.apps, []);
 });
 
+test('poll rates are shown to the dashboard and changed live, with the password', async (t) => {
+  const { get, send, file, store } = await boot(t);
+  assert.equal((await get('/api/apps')).json.pollSeconds, 5);
+  assert.deepEqual((await get('/api/config')).json.polling, { dashboardSeconds: 5, menuBarSeconds: 3 });
+
+  const polling = { dashboardSeconds: 15, menuBarSeconds: 45 };
+  assert.equal((await send('PUT', '/api/config/polling', { polling })).status, 403); // no password
+  assert.equal((await send('PUT', '/api/config/polling', { polling, password: 'nope' })).status, 403);
+  assert.equal(store.polling.dashboardSeconds, 5);
+
+  const saved = await send('PUT', '/api/config/polling', { polling, password: PASSWORD });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.json.polling, polling);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).polling, polling);
+  // no restart: the next refresh of any open dashboard sees it
+  assert.equal((await get('/api/apps')).json.pollSeconds, 15);
+  assert.deepEqual((await get('/api/config')).json.polling, polling);
+
+  const before = fs.readFileSync(file, 'utf8');
+  for (const bad of [{ dashboardSeconds: 0, menuBarSeconds: 3 }, { dashboardSeconds: 5, menuBarSeconds: 'x' }, { dashboardSeconds: 5, menuBarSeconds: 7200 }]) {
+    const res = await send('PUT', '/api/config/polling', { polling: bad, password: PASSWORD });
+    assert.equal(res.status, 400);
+    assert.match(res.json.error, /seconds/);
+  }
+  assert.equal((await send('PUT', '/api/config/polling', { password: PASSWORD })).status, 200); // nothing given: the defaults
+  assert.equal((await get('/api/apps')).json.pollSeconds, 5);
+  assert.notEqual(fs.readFileSync(file, 'utf8'), before);
+});
+
 test('allowConfigEdit:false makes the config read-only', async (t) => {
   const { send, login } = await boot(t, {
     server: { allowConfigEdit: false },
@@ -297,6 +326,7 @@ test('allowConfigEdit:false makes the config read-only', async (t) => {
   const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
   assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 403);
   assert.equal((await send('DELETE', '/api/config/apps/a', { password: PASSWORD })).status, 403);
+  assert.equal((await send('PUT', '/api/config/polling', { polling: { dashboardSeconds: 9, menuBarSeconds: 9 }, password: PASSWORD })).status, 403);
 });
 
 test('repeated wrong passwords on config changes lock the editor out', async (t) => {

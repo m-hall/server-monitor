@@ -26,6 +26,7 @@
       <h1>Server Monitor</h1>
       <div class="meta">
         <span id="updated"></span>
+        <button id="settings" type="button" hidden>Settings</button>
         <a class="button" href="/account">Account</a>
         <button id="logout" type="button">Sign out</button>
       </div>
@@ -147,6 +148,34 @@
         <button id="editor-delete" type="button" class="danger" hidden>Delete</button>
         <span class="spacer"></span>
         <button id="editor-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form id="settings-form" method="dialog" autocomplete="off">
+      <h2>Settings</h2>
+      <fieldset>
+        <legend>How often to check (seconds)</legend>
+        <label>Dashboard
+          <input name="dashboardSeconds" type="number" min="1" max="3600" step="1" required>
+        </label>
+        <p class="hint">How often this page refreshes while it's open. Services that don't count toward the menu bar
+          are only checked at this rate, and only while the dashboard is open.</p>
+        <label>Menu bar
+          <input name="menuBarSeconds" type="number" min="1" max="3600" step="1" required>
+        </label>
+        <p class="hint">How often the menu bar app checks the services that count toward its status. It does this the
+          whole time the app is running, so a lower number means more background work.</p>
+      </fieldset>
+      <label>Confirm your password to save
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="settings-error" class="error" role="alert"></p>
+      <div class="actions">
+        <span class="spacer"></span>
+        <button id="settings-cancel" type="button">Cancel</button>
         <button type="submit" class="primary">Save</button>
       </div>
     </form>
