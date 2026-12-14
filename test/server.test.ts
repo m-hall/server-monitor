@@ -12,6 +12,8 @@ import { hashPassword } from '../src/auth.ts';
 import { loadTlsCredentials } from '../src/cert.ts';
 import { createServer } from '../src/server.ts';
 import { ProcessTable } from '../src/procs.ts';
+import { DiskTable, DiskListError } from '../src/disks.ts';
+import type { DiskReader } from '../src/disks.ts';
 
 const PASSWORD = 'a-long-test-password';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -59,14 +61,14 @@ const freePort = () =>
   });
 
 // Boots a real HTTPS server on a temp dir and logs in. Returns helpers bound to the session.
-async function boot(t: TestContext, { server = {}, apps = [], procs }: { server?: object; apps?: object[]; procs?: ProcessTable } = {}) {
+async function boot(t: TestContext, { server = {}, apps = [], procs, disks }: { server?: object; apps?: object[]; procs?: ProcessTable; disks?: DiskTable } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
   fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data', ...server }, apps }));
   const store = new ConfigStore(file);
   const user = { username: 'mia', passwordHash: await hashPassword(PASSWORD) };
-  const srv = createServer({ store, user, procs, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  const srv = createServer({ store, user, procs, disks, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const { port } = srv.address() as net.AddressInfo;
@@ -96,7 +98,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   assert.equal(page.status, 200);
   assert.match(page.headers['content-security-policy'], /script-src 'self'/);
   assert.equal(page.headers['strict-transport-security'], undefined); // self-signed
-  for (const p of ['/api/apps', '/api/processes', '/api/config', '/api/me']) {
+  for (const p of ['/api/apps', '/api/processes', '/api/disks', '/api/config', '/api/me']) {
     assert.equal((await request(port, 'GET', p)).status, 401, p);
   }
   assert.equal((await request(port, 'GET', '/../config.json')).status, 404);
@@ -200,6 +202,40 @@ test('a SIGSTOPped process is reported unresponsive by a process check', async (
   const app = (await get('/api/apps')).json.apps[0];
   assert.equal(app.status, 'unresponsive');
   assert.match(app.detail, /stopped/);
+});
+
+test('disk list', async (t) => {
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: [{
+        DeviceIdentifier: 'disk9', Size: 1000,
+        Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }],
+      }],
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ MediaName: 'Stick', Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 900, freeBytes: 400 }),
+  };
+  const { get } = await boot(t, { disks: new DiskTable({ reader }) });
+  const res = await get('/api/disks');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.disks.length, 1);
+  const [stick] = res.json.disks[0].volumes;
+  assert.deepEqual([stick.name, stick.mounted, stick.mountPoint, stick.usedBytes, stick.freeBytes], ['Stick', true, '/Volumes/Stick', 500, 400]);
+});
+
+test('disk list says why it failed', async (t) => {
+  const log = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = log; });
+  const reader: DiskReader = {
+    list: async () => { throw new DiskListError('Could not read the disk list: diskutil failed (nope)'); },
+    apfs: async () => ({}), info: async () => ({}), space: async () => null,
+  };
+  const { get } = await boot(t, { disks: new DiskTable({ reader }) });
+  const res = await get('/api/disks');
+  assert.equal(res.status, 500);
+  assert.match(res.json.error, /diskutil failed/);
 });
 
 test('process browser and quit by pid', async (t) => {

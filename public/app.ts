@@ -1,10 +1,10 @@
-import type { AppStatus, Features, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
+import type { AppStatus, DiskDrive, DiskVolume, Features, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
 // Every element looked up here is in index.html; say what kind it is where it matters (a dialog, a form, an input).
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-type Tab = 'services' | 'processes';
+type Tab = 'services' | 'processes' | 'disks';
 
 // An error from api(): `status` is the HTTP status, absent when the server could not be reached at all.
 type ApiError = Error & { status?: number };
@@ -16,6 +16,7 @@ const state: {
   apps: AppStatus[];
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
   procs: ProcessRow[];
+  disks: DiskDrive[];
   expanded: Set<string>;
   editingId: string | null;
   pollMs: number;
@@ -26,6 +27,7 @@ const state: {
   apps: [],
   rawApps: new Map(),
   procs: [],
+  disks: [],
   expanded: new Set(),
   editingId: null,
   pollMs: DEFAULT_POLL_MS,
@@ -69,6 +71,15 @@ function button(label: string, className: string, onClick: () => void): HTMLButt
 function banner(message?: string): void {
   $('banner').textContent = message || '';
   $('banner').hidden = !message;
+}
+
+// Decimal units, as Finder and the drive's label count them.
+function formatBytes(bytes: number): string {
+  const units = ['bytes', 'KB', 'MB', 'GB', 'TB', 'PB'];
+  let n = bytes;
+  let i = 0;
+  while (n >= 1000 && i < units.length - 1) { n /= 1000; i += 1; }
+  return i === 0 ? `${n} bytes` : `${n >= 100 ? Math.round(n) : n.toFixed(1)} ${units[i]}`;
 }
 
 function formatMem(kb: number): string {
@@ -131,7 +142,7 @@ function showDashboard() {
 
 function selectTab(tab: Tab): void {
   state.tab = tab;
-  for (const name of ['services', 'processes'] as const) {
+  for (const name of ['services', 'processes', 'disks'] as const) {
     $(`view-${name}`).hidden = name !== tab;
     $(`tab-${name}`).setAttribute('aria-selected', String(name === tab));
   }
@@ -147,6 +158,9 @@ async function refresh(): Promise<void> {
       if (pollSeconds) state.pollMs = pollSeconds * 1000; // changed in Settings, here or on another device
       state.rawApps = new Map((config.apps as StoredApp[]).map((a) => [a.id, a]));
       renderServices();
+    } else if (state.tab === 'disks') {
+      state.disks = (await api('/api/disks')).disks;
+      renderDisks();
     } else {
       state.procs = (await api(`/api/processes${$<HTMLInputElement>('proc-mine').checked ? '' : '?all=1'}`)).processes;
       renderProcesses();
@@ -323,6 +337,79 @@ function monitorProcess(p: ProcessRow): void {
   };
   if (p.ports.length) prefill.process = { name: p.name };
   openEditor(null, prefill, 'Filled in from the running process. Check the start command before saving. For programs started with arguments it is only a guess.');
+}
+
+// ---------- disks ----------
+
+function renderDisks(): void {
+  const showSystem = $<HTMLInputElement>('disk-system').checked;
+  const cards = state.disks.map((d) => diskCard(d, showSystem));
+  const volumes = state.disks.flatMap((d) => d.volumes);
+  const mounted = volumes.filter((v) => v.mounted).length;
+  $('disk-count').textContent = state.disks.length === 0
+    ? 'No disks found.'
+    : `${state.disks.length} disk${state.disks.length === 1 ? '' : 's'}, ${mounted} of ${volumes.length} volumes mounted`;
+  $('disks').replaceChildren(...cards);
+}
+
+function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
+  const card = el('div', 'card disk');
+  const head = el('div', 'disk-head');
+  const title = el('div', 'name', drive.name);
+  const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];
+  for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
+  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)}`));
+  card.append(head);
+
+  const volumes = drive.volumes.filter((v) => showSystem || !v.system);
+  const hidden = drive.volumes.length - volumes.length;
+  if (volumes.length === 0) {
+    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'));
+    return card;
+  }
+  const table = el('table');
+  const header = el('tr');
+  for (const label of ['Volume', 'Status', 'Mount point', 'Used', 'Free', 'Size']) header.append(el('th', ['Used', 'Free', 'Size'].includes(label) ? 'num' : '', label));
+  const thead = el('thead');
+  thead.append(header);
+  const tbody = el('tbody');
+  tbody.append(...volumes.map(volumeRow));
+  table.append(thead, tbody);
+  const wrap = el('div', 'table-wrap');
+  wrap.append(table);
+  card.append(wrap);
+  if (hidden) card.append(el('div', 'sub', `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.`));
+  return card;
+}
+
+function volumeRow(v: DiskVolume): HTMLTableRowElement {
+  const tr = el('tr');
+  const name = el('td', '', v.name);
+  name.append(el('span', 'cmd', v.kind));
+  const status = el('td', v.mounted ? 'mounted' : 'unmounted', v.mounted ? 'Mounted' : 'Not mounted');
+  const mountPoint = el('td', 'mono', v.mountPoint ?? '—');
+  const usage = el('td', 'num');
+  if (v.usedBytes === null) {
+    usage.textContent = '—';
+  } else {
+    usage.append(formatBytes(v.usedBytes));
+    if (v.sizeBytes > 0) {
+      const meter = el('meter');
+      meter.min = 0;
+      meter.max = v.sizeBytes;
+      meter.low = v.sizeBytes * 0.75;
+      meter.high = v.sizeBytes * 0.9;
+      meter.optimum = 0;
+      meter.value = v.usedBytes;
+      meter.setAttribute('aria-label', `${v.name} used`);
+      usage.append(meter);
+    }
+  }
+  const free = v.freeBytes === null ? '—' : formatBytes(v.freeBytes);
+  const size = el('td', 'num', v.sizeBytes > 0 ? formatBytes(v.sizeBytes) : '—');
+  if (v.shared) size.title = 'Shared with the other volumes in this APFS container';
+  tr.append(name, status, mountPoint, usage, el('td', 'num', free), size);
+  return tr;
 }
 
 // ---------- editor ----------
@@ -519,6 +606,8 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
 $('add-service').addEventListener('click', () => openEditor(null));
 $('tab-services').addEventListener('click', () => selectTab('services'));
 $('tab-processes').addEventListener('click', () => selectTab('processes'));
+$('tab-disks').addEventListener('click', () => selectTab('disks'));
+$<HTMLInputElement>('disk-system').addEventListener('change', renderDisks);
 $<HTMLInputElement>('proc-filter').addEventListener('input', renderProcesses);
 $<HTMLSelectElement>('proc-sort').addEventListener('change', renderProcesses);
 $<HTMLInputElement>('proc-mine').addEventListener('change', refresh);

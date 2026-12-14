@@ -1,7 +1,7 @@
 # Server Monitor
 
 A small HTTPS dashboard for a Mac. It shows which of your apps are up, lets you start the ones that aren't, shows
-every running process, and lets you quit (or force quit) stalled ones. Services are added and edited in the
+every running process, lists the disks that are connected, and lets you quit (or force quit) stalled ones. Services are added and edited in the
 browser. It's written in TypeScript, which Node runs directly (no build step), so it needs Node 22.18+ and the `openssl`
 that ships with macOS; it has no npm dependencies at run time. `.tool-versions` pins the Node version it's developed and
 tested on (26.8.1); [mise](https://mise.jdx.dev) or asdf will pick it up automatically.
@@ -42,7 +42,7 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
   unresponsive or the server itself is down, **grey** unknown, none when no services are configured.
 - The menu lists each service with its status, except ones you've set to dashboard only (see "Which services count
   toward the menu bar" below). Offline ones have **Start**. **Open Dashboard** opens the web UI (services, the process
-  list, force quit and editing live there).
+  list, disks, force quit and editing live there).
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
   Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
@@ -256,6 +256,24 @@ state, CPU, memory, uptime and listening ports, with a filter and sort. **Quit**
 These can never be quit from the UI: other users' processes, `launchd`, `loginwindow`, `WindowServer`,
 `kernel_task`, `sshd`, and the monitor itself and the processes that started it. The UI sends the process's start
 time along with its pid, so a pid that was reused by a different process since you loaded the page is refused.
+
+## Disks tab
+
+Lists the physical drives connected to this Mac, internal and external, with what's on each: every volume's name, whether
+it is **Mounted** or **Not mounted**, where it is mounted, and how much space is used, free and in total. A drive that is
+plugged in but not mounted (a disk you've ejected the volume of, or one macOS couldn't read) is still listed, with
+**Not mounted** in place of a mount point.
+
+Read-only: it only reads, and nothing on this tab can mount, unmount or erase anything. The information comes from
+`diskutil`, and the space from the file system itself, so it is the same as Finder and Disk Utility show.
+
+- Disk images (installers, the Xcode simulators) are mounted like disks but aren't hardware, so they're left out.
+- APFS volumes share one pool of space. For them, *Used* is what that volume holds, and *Free* and *Size* are the whole
+  container's, the same as Finder.
+- macOS's own housekeeping volumes (Preboot, Recovery, Update, VM, EFI ...) are hidden unless you tick
+  **Show system volumes**.
+- A volume that can't be read for its free space (for example one that has stopped answering) is shown as mounted with
+  dashes for the numbers, rather than holding up the page.
 
 ## Settings (`config.json`)
 

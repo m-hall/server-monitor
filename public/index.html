@@ -34,6 +34,7 @@
     <nav class="tabs" role="tablist">
       <button id="tab-services" type="button" role="tab" aria-selected="true">Services</button>
       <button id="tab-processes" type="button" role="tab" aria-selected="false">Processes</button>
+      <button id="tab-disks" type="button" role="tab" aria-selected="false">Disks</button>
     </nav>
     <p id="banner" class="error" role="alert" hidden></p>
 
@@ -67,6 +68,14 @@
           <tbody id="proc-rows"></tbody>
         </table>
       </div>
+    </section>
+
+    <section id="view-disks" hidden>
+      <div class="toolbar">
+        <label class="check"><input id="disk-system" type="checkbox"> Show system volumes</label>
+      </div>
+      <p id="disk-count" class="muted"></p>
+      <div id="disks" class="disks"></div>
     </section>
   </main>
 

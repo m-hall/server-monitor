@@ -11,6 +11,7 @@ import type { Features, ProcessRow } from './api.ts';
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
+import { DiskTable } from './disks.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
 
 // A request body: untrusted, so every field is checked before it is used.
@@ -131,11 +132,12 @@ const ROUTES = {
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
 // create-login form, protected by `setupToken` (known only to the app that launched us) and open to this Mac only.
-function createServer({ store, user, tls, procs = new ProcessTable(), setupToken: initialSetupToken = null }: {
+function createServer({ store, user, tls, procs = new ProcessTable(), disks = new DiskTable(), setupToken: initialSetupToken = null }: {
   store: ConfigStore;
   user: User | null;
   tls: Tls;
   procs?: ProcessTable;
+  disks?: DiskTable;
   setupToken?: string | null;
 }): MonitorServer {
   const { server: settings } = store.config;
@@ -367,6 +369,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), setupToken
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
       }
+      if (url.pathname === '/api/disks') return send(res, 200, { disks: await disks.drives() });
       if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), polling: store.polling, canEdit: features.canEdit });
       return send(res, 404, { error: 'Not found' });
     }

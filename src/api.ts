@@ -86,3 +86,29 @@ export interface ProcessRow extends ProcessSummary {
   killable: boolean;
   protectedReason: string | null;
 }
+
+// One volume (or partition) on a disk. APFS volumes share their container's space, so for them `sizeBytes` is the
+// whole container's and `usedBytes` is only what this volume holds.
+export interface DiskVolume {
+  id: string;
+  name: string;
+  kind: string; // "APFS", or the partition's type (e.g. "Microsoft Basic Data")
+  mounted: boolean;
+  mountPoint: string | null;
+  sizeBytes: number;
+  usedBytes: number | null; // null when it is not mounted and the size of its contents is unknown
+  freeBytes: number | null;
+  shared: boolean;
+  system: boolean; // macOS's own housekeeping volumes (Preboot, Recovery, EFI ...)
+}
+
+// One physical drive, with the volumes on it.
+export interface DiskDrive {
+  id: string; // "disk0"
+  name: string; // "APPLE SSD AP2048Z"
+  sizeBytes: number;
+  internal: boolean;
+  solidState: boolean | null;
+  protocol: string; // "USB", "Apple Fabric" ...
+  volumes: DiskVolume[];
+}
