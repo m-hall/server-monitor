@@ -38,6 +38,7 @@ export interface Config {
   apps: App[];
   polling: Polling;
   diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
+  trackedDisks: Set<string>; // drive keys: these are shown in the menu bar, and count toward the colour of its icon
 }
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -192,6 +193,12 @@ function validateDiskLimits(raw: Raw | null | undefined, where = 'diskLimits'): 
   return out;
 }
 
+function validateTrackedDisks(raw: unknown): Set<string> {
+  if (raw === undefined || raw === null) return new Set();
+  if (!Array.isArray(raw)) fail('trackedDisks must be a list of drives');
+  return new Set(raw.map((key) => validateKey(key)));
+}
+
 function validateKey(key: unknown): string {
   if (typeof key !== 'string' || !key.trim() || key.length > 200) fail('the drive key must be 1 to 200 characters');
   return key;
@@ -228,6 +235,7 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
     apps: raw.apps.map((app: Raw, i: number) => validateApp(app, `apps[${i}]`, seen)),
     polling: validatePolling(raw.polling),
     diskLimits: validateDiskLimits(raw.diskLimits),
+    trackedDisks: validateTrackedDisks(raw.trackedDisks),
   };
 }
 
@@ -284,16 +292,29 @@ class ConfigStore {
     return this.config.diskLimits.get(key) ?? null;
   }
 
-  // Sets the limits for one drive, or with `null` puts it back to the defaults. `driveBytes`: see validateLimits().
-  setDiskLimits(key: unknown, input: Raw | null, driveBytes: number | null = null): DiskLimits | null {
+  isTracked(key: string): boolean {
+    return this.config.trackedDisks.has(key);
+  }
+
+  // Sets what is kept for one drive, in one write: its limits (`null`: back to the defaults) and whether it is
+  // tracked in the menu bar. `driveBytes`: see validateLimits().
+  setDisk(key: unknown, { limits: input, tracked }: { limits: Raw | null; tracked: unknown }, driveBytes: number | null = null): { limits: DiskLimits | null; tracked: boolean } {
     const name = validateKey(key);
+    if (typeof tracked !== 'boolean') fail('"tracked" must be true or false');
     const limits = input === null ? null : validateLimits(input, 'limits', driveBytes);
-    const all = new Map(this.config.diskLimits);
-    if (limits) all.set(name, limits);
-    else all.delete(name);
-    const { diskLimits: _old, ...rest } = this.raw;
-    this.write(all.size ? { ...rest, diskLimits: Object.fromEntries(all) } : rest);
-    return limits;
+    const allLimits = new Map(this.config.diskLimits);
+    if (limits) allLimits.set(name, limits);
+    else allLimits.delete(name);
+    const allTracked = new Set(this.config.trackedDisks);
+    if (tracked) allTracked.add(name);
+    else allTracked.delete(name);
+    const { diskLimits: _limits, trackedDisks: _tracked, ...rest } = this.raw;
+    this.write({
+      ...rest,
+      ...(allLimits.size ? { diskLimits: Object.fromEntries(allLimits) } : {}),
+      ...(allTracked.size ? { trackedDisks: [...allTracked] } : {}),
+    });
+    return { limits, tracked };
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.

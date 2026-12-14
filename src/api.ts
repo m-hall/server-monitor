@@ -132,7 +132,17 @@ export type SpaceZone = 'sunny' | 'cloudy' | 'stormy';
 export interface DiskDriveStatus extends DiskDrive {
   limits: DiskLimits; // the ones set for this drive, or the defaults
   customLimits: boolean; // false: `limits` are the defaults
+  tracked: boolean; // shown in the menu bar, and counted in the colour of its icon
   zone: SpaceZone | null; // null when the drive's use is not known
   cloudyFromBytes: number; // the limits worked out for this drive's size
   stormyFromBytes: number;
+}
+
+// A tracked drive as the menu bar app is told about it (over the local control socket).
+export interface TrackedDisk {
+  id: string; // the drive's key
+  name: string;
+  zone: SpaceZone | null; // null when its use is not known
+  usedBytes: number | null;
+  sizeBytes: number;
 }

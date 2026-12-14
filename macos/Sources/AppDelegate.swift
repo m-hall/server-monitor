@@ -184,7 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .stopped: return .unknown
         case .running:
             if latest?.needsSetup == true { return .warning }
-            return latest.map { Summary.health(of: $0.apps) } ?? .unknown
+            return latest.map { Summary.health(of: $0.apps, disks: $0.disks ?? []) } ?? .unknown
         }
     }
 
@@ -194,7 +194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .crashed(let reason): return "Server problem: \(reason)"
         case .running:
             if latest?.needsSetup == true { return "Setup needed: create your login" }
-            return latest.map { Summary.headline(of: $0.apps) } ?? "Starting server…"
+            return latest.map { Summary.headline(of: $0.apps, disks: $0.disks ?? []) } ?? "Starting server…"
         }
     }
 
@@ -241,9 +241,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(available)
         }
 
-        if server.state == .running, let services = latest?.apps, !services.isEmpty {
+        let services = latest?.apps ?? []
+        let disks = latest?.disks ?? []
+        if server.state == .running, !services.isEmpty || !disks.isEmpty {
             menu.addItem(.separator())
             for service in services { menu.addItem(serviceItem(service)) }
+            if !services.isEmpty && !disks.isEmpty { menu.addItem(.separator()) }
+            for disk in disks { menu.addItem(diskItem(disk)) }
         }
         menu.addItem(.separator())
 
@@ -304,6 +308,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submenu.addItem(.separator())
             submenu.addItem(item("Open Dashboard to quit it…", #selector(openDashboard)))
         }
+        menuItem.submenu = submenu
+        return menuItem
+    }
+
+    /// A tracked drive: coloured by its zone, with how full it is one level down.
+    private func diskItem(_ disk: Disk) -> NSMenuItem {
+        let zone = disk.zone ?? "unknown"
+        let menuItem = NSMenuItem(title: "\(disk.name) — \(zone)", action: nil, keyEquivalent: "")
+        let tint: NSColor
+        switch zone {
+        case "sunny": tint = .systemGreen
+        case "cloudy": tint = .systemOrange
+        case "stormy": tint = .systemRed
+        default: tint = .systemGray
+        }
+        menuItem.image = Icons.dotImage(tint)
+
+        let submenu = NSMenu()
+        let detail = NSMenuItem(title: Summary.diskDetail(disk), action: nil, keyEquivalent: "")
+        detail.isEnabled = false
+        submenu.addItem(detail)
+        submenu.addItem(.separator())
+        submenu.addItem(item("Open Dashboard to see the disks…", #selector(openDashboard)))
         menuItem.submenu = submenu
         return menuItem
     }

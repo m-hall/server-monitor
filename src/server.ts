@@ -12,7 +12,7 @@ import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
 import { DiskTable } from './disks.ts';
-import { DEFAULT_LIMITS, thresholds, zoneFor } from './limits.ts';
+import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
 
 // A request body: untrusted, so every field is checked before it is used.
@@ -31,6 +31,7 @@ interface SendOptions {
 
 export interface MonitorServer extends https.Server {
   manager: AppManager; // used by the local control socket (src/control.ts)
+  disks: DiskTable; // so is this
   needsSetup(): boolean;
 }
 
@@ -131,7 +132,7 @@ const ROUTES = {
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
   configPolling: /^\/api\/config\/polling$/,
-  configDiskLimits: /^\/api\/config\/disk-limits$/,
+  configDisk: /^\/api\/config\/disk$/,
 };
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
@@ -293,13 +294,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   }
 
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
-  function withLimits(drive: DiskDrive): DiskDriveStatus {
-    const custom = store.diskLimits(drive.key);
-    const limits = custom ?? DEFAULT_LIMITS;
-    const t = thresholds(limits, drive.sizeBytes);
-    const known = drive.usedBytes !== null && drive.sizeBytes > 0;
-    return { ...drive, limits, customLimits: custom !== null, zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
-  }
+  const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key));
 
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
     const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
@@ -449,15 +444,16 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       }
     }
 
-    if (req.method === 'PUT' && ROUTES.configDiskLimits.test(url.pathname)) {
+    if (req.method === 'PUT' && ROUTES.configDisk.test(url.pathname)) {
       if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
       const body = await readJson(req);
       if (!(await confirmPassword(res, ip, body.password))) return undefined;
       try {
         const size = (await disks.drives()).find((d) => d.key === body.key)?.sizeBytes ?? null;
-        const limits = store.setDiskLimits(body.key, body.limits ?? null, size);
-        console.log(`${stamp()} disk limits for "${body.key}" ${limits ? `set to ${JSON.stringify(limits)}` : 'back to the defaults'} by ${session.username} from ${ip}`);
-        return send(res, 200, { limits });
+        const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked }, size);
+        const what = `${saved.limits ? `limits ${JSON.stringify(saved.limits)}` : 'default limits'}, ${saved.tracked ? 'tracked in the menu bar' : 'not tracked'}`;
+        console.log(`${stamp()} disk "${body.key}" set to ${what} by ${session.username} from ${ip}`);
+        return send(res, 200, saved);
       } catch (err) {
         return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
       }
@@ -511,7 +507,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   server.requestTimeout = 15_000;
   server.headersTimeout = 10_000;
   server.on('close', () => clearInterval(sessions.sweeper));
-  return Object.assign(server, { manager, needsSetup: () => !auth.user });
+  return Object.assign(server, { manager, disks, needsSetup: () => !auth.user });
 }
 
 export { createServer, isLoopback };

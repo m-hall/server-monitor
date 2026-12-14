@@ -9,6 +9,15 @@ struct Service: Decodable, Equatable {
     let canStart: Bool
 }
 
+/// One tracked drive as reported by the local control socket: only the drives marked as tracked in the dashboard.
+struct Disk: Decodable, Equatable {
+    let id: String
+    let name: String
+    let zone: String?        // sunny | cloudy | stormy; nil when how much of it is used isn't known
+    let usedBytes: Int64?
+    let sizeBytes: Int64
+}
+
 struct StatusResponse: Decodable, Equatable {
     let version: String
     let port: Int
@@ -16,6 +25,7 @@ struct StatusResponse: Decodable, Equatable {
     let needsSetup: Bool?   // true on a brand-new install, until the first login is created in the browser
     let pollSeconds: Double?   // how often to ask again; set from the dashboard's Settings (nil from an older server)
     let apps: [Service]
+    let disks: [Disk]?   // the tracked drives (nil from an older server)
 }
 
 /// Overall health, which decides the colour of the dot on the menu bar icon.
@@ -37,24 +47,39 @@ enum Summary {
         return min(3600, max(1, reported))
     }
 
-    static func health(of services: [Service]) -> Health {
-        if services.isEmpty { return .none }
+    /// The worst of the services and the tracked drives: a stormy drive is a problem like an unresponsive service,
+    /// and a cloudy one is a warning like an offline service.
+    static func health(of services: [Service], disks: [Disk] = []) -> Health {
+        if services.isEmpty && disks.isEmpty { return .none }
         let states = Set(services.map(\.status))
-        if states.contains("unresponsive") { return .problem }
-        if states.contains("offline") || states.contains("starting") { return .warning }
-        if states.contains("unknown") { return .unknown }
+        let zones = Set(disks.map { $0.zone ?? "unknown" })
+        if states.contains("unresponsive") || zones.contains("stormy") { return .problem }
+        if states.contains("offline") || states.contains("starting") || zones.contains("cloudy") { return .warning }
+        if states.contains("unknown") || zones.contains("unknown") { return .unknown }
         return .ok
     }
 
-    /// "3 online · 1 unresponsive"
-    static func headline(of services: [Service]) -> String {
-        if services.isEmpty { return "No services yet" }
+    /// "3 online · 1 unresponsive · 1 disk stormy"
+    static func headline(of services: [Service], disks: [Disk] = []) -> String {
+        if services.isEmpty && disks.isEmpty { return "No services yet" }
         let order = ["online", "starting", "offline", "unresponsive", "unknown"]
-        let parts = order.compactMap { state -> String? in
+        var parts = order.compactMap { state -> String? in
             let n = services.filter { $0.status == state }.count
             return n > 0 ? "\(n) \(state)" : nil
         }
+        for zone in ["sunny", "cloudy", "stormy", "unknown"] {
+            let n = disks.filter { ($0.zone ?? "unknown") == zone }.count
+            if n > 0 { parts.append("\(n) \(n == 1 ? "disk" : "disks") \(zone)") }
+        }
         return parts.joined(separator: " · ")
+    }
+
+    /// "823.7 GB used of 2.0 TB (41%)", counted in thousands as Finder does.
+    static func diskDetail(_ disk: Disk) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: disk.sizeBytes, countStyle: .decimal)
+        guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return "\(size), how much is used isn't known" }
+        let percent = Int((Double(used) / Double(disk.sizeBytes) * 100).rounded())
+        return "\(ByteCountFormatter.string(fromByteCount: used, countStyle: .decimal)) used of \(size) (\(percent)%)"
     }
 
     static func dashboardURL(port: Int?) -> URL {

@@ -194,7 +194,7 @@
 
   <dialog id="limits-dialog">
     <form id="limits-form" method="dialog" autocomplete="off">
-      <h2 id="limits-title">Space limits</h2>
+      <h2 id="limits-title">Drive settings</h2>
       <p id="limits-hint" class="hint"></p>
       <fieldset>
         <legend>&#9729;&#65039; Cloudy from</legend>
@@ -220,6 +220,13 @@
       </fieldset>
       <p class="hint">Below the cloudy level the drive is &#9728;&#65039; sunny. Each level is either a share of the drive
         or an amount of used space (GB and TB are 1000-based, as Finder counts them).</p>
+      <fieldset>
+        <legend>Menu bar</legend>
+        <label class="check"><input name="tracked" type="checkbox"> Track this drive in the menu bar</label>
+        <p class="hint">Ticked: the drive is listed in the menu bar menu with its zone, and its zone is part of the icon's
+          colour (cloudy turns it orange, stormy red). The menu bar only knows what the disk list last read, which is
+          remembered for an hour unless you refresh the drive here.</p>
+      </fieldset>
       <label>Confirm your password to save
         <input name="password" type="password" autocomplete="current-password" required>
       </label>

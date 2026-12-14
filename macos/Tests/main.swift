@@ -20,6 +20,28 @@ check(Summary.headline(of: []) == "No services yet", "headline: empty")
 check(Summary.headline(of: [svc("online"), svc("online"), svc("unresponsive")]) == "2 online · 1 unresponsive", "headline: counts in fixed order")
 check(Summary.headline(of: [svc("unresponsive"), svc("online")]) == "1 online · 1 unresponsive", "headline: order independent of input")
 
+// tracked drives
+func disk(_ zone: String?, used: Int64? = 400, size: Int64 = 1000) -> Disk { Disk(id: "d", name: "Drive", zone: zone, usedBytes: used, sizeBytes: size) }
+check(Summary.health(of: [], disks: []) == .none, "no services and no drives -> no dot")
+check(Summary.health(of: [], disks: [disk("sunny")]) == .ok, "a sunny drive on its own -> ok")
+check(Summary.health(of: [svc("online")], disks: [disk("sunny"), disk("sunny")]) == .ok, "sunny drives leave the services' health alone")
+check(Summary.health(of: [svc("online")], disks: [disk("cloudy")]) == .warning, "a cloudy drive -> warning")
+check(Summary.health(of: [svc("online")], disks: [disk("sunny"), disk("stormy")]) == .problem, "a stormy drive -> problem")
+check(Summary.health(of: [svc("unresponsive")], disks: [disk("sunny")]) == .problem, "an unresponsive service is still a problem beside sunny drives")
+check(Summary.health(of: [svc("offline")], disks: [disk("cloudy")]) == .warning, "offline and cloudy -> warning")
+check(Summary.health(of: [svc("online")], disks: [disk(nil)]) == .unknown, "a drive whose use isn't known -> unknown")
+check(Summary.health(of: [svc("offline")], disks: [disk(nil)]) == .warning, "offline beats a drive that isn't known")
+check(Summary.health(of: [svc("online")], disks: [disk(nil), disk("cloudy")]) == .warning, "a cloudy drive beats one that isn't known")
+check(Summary.health(of: [svc("online")]) == .ok, "health still works with no drives passed")
+check(Summary.headline(of: [], disks: [disk("sunny"), disk("sunny")]) == "2 disks sunny", "headline: drives alone")
+check(Summary.headline(of: [svc("online"), svc("online")], disks: [disk("stormy")]) == "2 online · 1 disk stormy", "headline: services, then drives")
+check(Summary.headline(of: [svc("online")], disks: [disk("stormy"), disk("sunny"), disk(nil)]) == "1 online · 1 disk sunny · 1 disk stormy · 1 disk unknown", "headline: drives in a fixed order")
+check(Summary.headline(of: [], disks: []) == "No services yet", "headline: nothing tracked")
+check(Summary.diskDetail(disk("sunny", used: 400, size: 1000)).contains("40%"), "drive detail: the share used")
+check(Summary.diskDetail(disk("sunny", used: 400_000_000_000, size: 1_000_000_000_000)).contains("GB") && Summary.diskDetail(disk("sunny", used: 400_000_000_000, size: 1_000_000_000_000)).contains("TB"), "drive detail: counted in GB and TB")
+check(Summary.diskDetail(disk(nil, used: nil, size: 1_000_000_000_000)).contains("isn't known"), "drive detail: use not known")
+check(Summary.diskDetail(disk("sunny", used: 5, size: 0)).contains("isn't known"), "drive detail: no size, no percentage (and no dividing by zero)")
+
 // URL
 check(Summary.dashboardURL(port: 9000).absoluteString == "https://localhost:9000", "dashboard URL uses the configured port")
 check(Summary.dashboardURL(port: nil).absoluteString == "https://localhost:8443", "dashboard URL defaults to 8443")
@@ -30,6 +52,13 @@ let decoded = try? JSONDecoder().decode(StatusResponse.self, from: Data(json.utf
 check(decoded?.apps.first?.name == "A" && decoded?.port == 8443 && decoded?.needsSetup == true, "decodes control socket status JSON (including needsSetup)")
 let older = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[]}"#
 check((try? JSONDecoder().decode(StatusResponse.self, from: Data(older.utf8)))?.needsSetup == nil, "decodes a status without needsSetup (older server)")
+
+// tracked drives from the control socket, which are optional so an older server still decodes
+let withDisks = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[],"disks":[{"id":"Stick · 1000","name":"Stick","zone":"cloudy","usedBytes":900,"sizeBytes":1000},{"id":"B · 2","name":"B","zone":null,"usedBytes":null,"sizeBytes":2000000000000}]}"#
+let decodedDisks = (try? JSONDecoder().decode(StatusResponse.self, from: Data(withDisks.utf8)))?.disks
+check(decodedDisks?.count == 2 && decodedDisks?[0].zone == "cloudy" && decodedDisks?[0].usedBytes == 900, "decodes tracked drives")
+check(decodedDisks?[1].zone == nil && decodedDisks?[1].usedBytes == nil && decodedDisks?[1].sizeBytes == 2_000_000_000_000, "decodes a drive whose use isn't known (and sizes past 32 bits)")
+check(decoded?.disks == nil, "decodes a status without drives (older server)")
 
 // the poll rate the server asks for
 let withRate = #"{"version":"1.0.0","port":8443,"selfSigned":true,"pollSeconds":10,"apps":[]}"#

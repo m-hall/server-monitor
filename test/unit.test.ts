@@ -320,19 +320,36 @@ test('process table reports unreadable ps output instead of returning an empty l
   await assert.rejects(broken.snapshot(), /ps failed \(ps: Operation not permitted\)/);
 });
 
-test('disk limits in the config: validated, saved, and put back to the defaults', () => {
+test('disk settings in the config: validated, saved, and put back to the defaults', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-limits-'));
   try {
     const file = path.join(dir, 'config.json');
     fs.writeFileSync(file, JSON.stringify({ apps: [] }));
     const store = new ConfigStore(file);
-    assert.equal(store.diskLimits('Stick · 1000'), null);
+    const key = 'Stick · 1000';
+    const stored = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(store.diskLimits(key), null);
+    assert.equal(store.isTracked(key), false); // drives are not tracked until you say so
 
     const limits = { cloudy: { percent: 60 }, stormy: { bytes: 900e9 } };
-    assert.deepEqual(store.setDiskLimits('Stick · 1000', limits), limits);
-    assert.deepEqual(store.diskLimits('Stick · 1000'), limits);
-    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).diskLimits, { 'Stick · 1000': limits });
-    assert.deepEqual(new ConfigStore(file).diskLimits('Stick · 1000'), limits); // survives a restart
+    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true });
+    assert.deepEqual(store.diskLimits(key), limits);
+    assert.equal(store.isTracked(key), true);
+    assert.deepEqual(stored().diskLimits, { [key]: limits });
+    assert.deepEqual(stored().trackedDisks, [key]);
+    const reread = new ConfigStore(file); // survives a restart
+    assert.deepEqual(reread.diskLimits(key), limits);
+    assert.equal(reread.isTracked(key), true);
+
+    // limits and tracking are separate: a drive can be tracked with the default limits, or have limits and not be tracked
+    store.setDisk(key, { limits: null, tracked: true });
+    assert.equal(store.diskLimits(key), null);
+    assert.equal(store.isTracked(key), true);
+    assert.equal('diskLimits' in stored(), false);
+    store.setDisk(key, { limits, tracked: false });
+    assert.equal(store.isTracked(key), false);
+    assert.equal('trackedDisks' in stored(), false);
+    assert.deepEqual(store.diskLimits(key), limits);
 
     for (const [bad, message] of [
       [{ cloudy: { percent: 0 }, stormy: { percent: 90 } }, /cloudy.percent/],
@@ -344,20 +361,25 @@ test('disk limits in the config: validated, saved, and put back to the defaults'
       [{ cloudy: { percent: 70 } }, /stormy/],
       [[], /must be an object/],
     ] as const) {
-      assert.throws(() => store.setDiskLimits('Stick · 1000', bad as object), message);
+      assert.throws(() => store.setDisk(key, { limits: bad as object, tracked: true }), message);
     }
-    assert.throws(() => store.setDiskLimits('', limits), /drive key/);
+    assert.throws(() => store.setDisk('', { limits, tracked: true }), /drive key/);
+    assert.throws(() => store.setDisk(key, { limits, tracked: 'yes' }), /true or false/);
     // a percentage against an amount is checked when the drive's size is known
-    assert.throws(() => store.setDiskLimits('Stick · 1000', { cloudy: { percent: 50 }, stormy: { bytes: 400e9 } }, 1e12), /higher/);
-    assert.deepEqual(store.diskLimits('Stick · 1000'), limits); // none of the bad ones were saved
+    assert.throws(() => store.setDisk(key, { limits: { cloudy: { percent: 50 }, stormy: { bytes: 400e9 } }, tracked: true }, 1e12), /higher/);
+    assert.deepEqual(store.diskLimits(key), limits); // none of the bad ones were saved
+    assert.equal(store.isTracked(key), false);
 
-    assert.equal(store.setDiskLimits('Stick · 1000', null), null);
-    assert.equal(store.diskLimits('Stick · 1000'), null);
-    assert.equal('diskLimits' in JSON.parse(fs.readFileSync(file, 'utf8')), false);
+    store.setDisk(key, { limits: null, tracked: false });
+    assert.equal(store.diskLimits(key), null);
+    assert.equal('diskLimits' in stored(), false);
     // a key that is also a JavaScript property name is just a name
-    store.setDiskLimits('__proto__', limits);
+    store.setDisk('__proto__', { limits, tracked: true });
     assert.deepEqual(store.diskLimits('__proto__'), limits);
+    assert.equal(store.isTracked('__proto__'), true);
     assert.throws(() => normalize({ apps: [], diskLimits: { x: { cloudy: { percent: 9 }, stormy: { percent: 5 } } } }), /higher/);
+    assert.throws(() => normalize({ apps: [], trackedDisks: 'disk0' }), /list of drives/);
+    assert.throws(() => normalize({ apps: [], trackedDisks: [''] }), /drive key/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

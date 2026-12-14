@@ -358,6 +358,11 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const title = el('div', 'name', drive.name);
   const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];
   for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
+  if (drive.tracked) {
+    const badge = el('span', 'badge', 'menu bar');
+    badge.title = 'Tracked: listed in the menu bar menu, and counted in the colour of its icon';
+    title.append(' ', badge);
+  }
   const refresh = button('Refresh', 'small', () => refreshDisk(drive, refresh));
   refresh.title = 'Read this disk again. The list is otherwise remembered for an hour.';
   head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
@@ -492,6 +497,7 @@ const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown a
   cloudyUnit: HTMLSelectElement;
   stormyValue: HTMLInputElement;
   stormyUnit: HTMLSelectElement;
+  tracked: HTMLInputElement;
   password: HTMLInputElement;
 };
 
@@ -516,7 +522,8 @@ function readLevel(value: HTMLInputElement, unit: HTMLSelectElement): SpaceLevel
 function openLimits(drive: DiskDriveStatus): void {
   const f = limitsForm();
   limitsFor = drive;
-  $('limits-title').textContent = `Space limits: ${drive.name}`;
+  $('limits-title').textContent = `Drive settings: ${drive.name}`;
+  f.tracked.checked = drive.tracked;
   $('limits-hint').textContent = drive.usedBytes === null
     ? `${formatBytes(drive.sizeBytes)} drive. ${drive.customLimits ? '' : 'These are the defaults.'}`
     : `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)}. ${drive.customLimits ? '' : 'These are the defaults.'}`;
@@ -531,7 +538,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk-limits', { method: 'PUT', body: { key: limitsFor!.key, limits, password: limitsForm().password.value } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, password: limitsForm().password.value } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {

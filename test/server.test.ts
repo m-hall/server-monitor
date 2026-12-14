@@ -117,7 +117,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   const noCsrf = { Cookie: cookie };
   const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
   for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
-    ['PUT', '/api/config/disk-limits'], ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
+    ['PUT', '/api/config/disk'], ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
     ['PUT', '/api/config/apps/x'], ['PUT', '/api/config/polling'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
     assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
     assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
@@ -279,10 +279,11 @@ test('disk limits: defaults, custom levels, and the zone the drive is in', async
   assert.equal(d.key, 'Stick · 1000');
   assert.deepEqual(d.limits, { cloudy: { percent: 80 }, stormy: { percent: 95 } }); // the defaults
   assert.equal(d.customLimits, false);
+  assert.equal(d.tracked, false);
   assert.deepEqual([d.cloudyFromBytes, d.stormyFromBytes, d.usedBytes, d.zone], [800, 950, 700, 'sunny']);
 
   const limits = { cloudy: { percent: 50 }, stormy: { bytes: 650 } };
-  const put = (body: object) => send('PUT', '/api/config/disk-limits', body);
+  const put = (body: object) => send('PUT', '/api/config/disk', { tracked: false, ...body });
   assert.equal((await put({ key: d.key, limits })).status, 403); // no password
   assert.equal((await put({ key: d.key, limits, password: 'nope' })).status, 403);
   assert.equal(store.diskLimits(d.key), null);
@@ -306,6 +307,13 @@ test('disk limits: defaults, custom levels, and the zone the drive is in', async
   d = await stick();
   assert.equal(d.customLimits, false);
   assert.equal(d.cloudyFromBytes, 800);
+
+  // tracking is its own setting, kept whatever the limits are
+  assert.equal((await put({ key: d.key, limits: null, tracked: true, password: PASSWORD })).status, 200);
+  assert.equal((await stick()).tracked, true);
+  assert.deepEqual(store.config.trackedDisks, new Set([d.key]));
+  assert.equal((await put({ key: d.key, limits: null, tracked: 'yes', password: PASSWORD })).status, 400);
+  assert.equal((await send('PUT', '/api/config/disk', { key: d.key, limits: null, password: PASSWORD })).status, 400); // "tracked" is required
 });
 
 test('disk list says why it failed', async (t) => {

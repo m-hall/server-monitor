@@ -39,10 +39,13 @@ ever regenerated (e.g. you delete `data/tls`), trust it again.
 If the browser doesn't offer to save, you can still save it by hand; nothing else depends on it. After that:
 
 - The icon shows a dot: **green** all online, **orange** something offline or starting, **red** something
-  unresponsive or the server itself is down, **grey** unknown, none when no services are configured.
+  unresponsive or the server itself is down, **grey** unknown, none when no services are configured. Drives you've
+  marked as tracked count too: a **cloudy** one makes the dot orange and a **stormy** one red (see "Tracking a drive in
+  the menu bar" below).
 - The menu lists each service with its status, except ones you've set to dashboard only (see "Which services count
   toward the menu bar" below). Offline ones have **Start**. **Open Dashboard** opens the web UI (services, the process
-  list, disks, force quit and editing live there).
+  list, disks, force quit and editing live there). Tracked drives are listed below the services, each with its zone
+  and how full it is.
 - **Open at Login** registers the app as a login item. It's the same switch as System Settings → General →
   Login Items, where you can also turn it off. **Restart Server**, **Show Settings Folder** and
   **Show Server Log** are there too.
@@ -298,6 +301,18 @@ one setting. They are stored in `config.json` as `diskLimits`:
 
 Volumes that aren't mounted can't say how much they hold, so they are left out of a drive's total. The tab says so
 when that happens.
+
+### Tracking a drive in the menu bar
+
+**Limits** on a drive also has **Track this drive in the menu bar**, off by default (`trackedDisks` in `config.json`,
+a list of the drives' keys). A tracked drive is listed in the menu bar menu with its zone (☀️ green, ☁️ orange, ⛈️ red) and
+how much of it is used, and its zone counts toward the colour of the icon along with the services: cloudy is a
+warning, stormy is a problem. Tracking is separate from the limits, so a drive can be tracked with the default
+80% and 95%.
+
+The menu bar shows what the disk list last read, which is remembered for an hour, so a drive that fills up can take
+up to an hour to show as stormy there. **Refresh** on the drive in the dashboard brings it up to date at once. If
+`diskutil` is slow or fails, the menu bar leaves the drives out for that moment and carries on showing the services.
 
 ### Other details
 

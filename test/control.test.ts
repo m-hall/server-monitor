@@ -9,6 +9,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { hashPassword, saveUser } from '../src/auth.ts';
+import { ConfigStore } from '../src/config.ts';
+import { createControlServer } from '../src/control.ts';
+import { DiskTable } from '../src/disks.ts';
+import type { DiskReader } from '../src/disks.ts';
+import type { AppManager } from '../src/apps.ts';
 
 const MAIN = path.resolve(import.meta.dirname, '..', 'src', 'main.ts');
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -206,4 +211,80 @@ test('a fresh install with a setup token starts in setup mode and the app is tol
   assert.equal(res.statusCode, 303);
   assert.equal((await viaSocket(socket, 'GET', '/status')).json.needsSetup, false);
   assert.ok(fs.existsSync(path.join(dir, 'data', 'users.json')));
+});
+
+// Two drives on the machine: a 1000 byte stick (400 used) and a 2000 byte backup drive (1900 used).
+const drivesReader = (overrides: Partial<DiskReader> = {}): DiskReader => ({
+  list: async () => ({
+    AllDisksAndPartitions: [
+      { DeviceIdentifier: 'disk8', Size: 1000, Partitions: [{ DeviceIdentifier: 'disk8s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }] },
+      { DeviceIdentifier: 'disk9', Size: 2000, Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 2000, VolumeName: 'Backup', MountPoint: '/Volumes/Backup' }] },
+    ],
+  }),
+  apfs: async () => ({ Containers: [] }),
+  info: async (id) => ({ MediaName: id === 'disk8' ? 'Stick' : 'Backup', Internal: false, BusProtocol: 'USB' }),
+  space: async (mountPoint) => (mountPoint === '/Volumes/Stick' ? { totalBytes: 1000, freeBytes: 600 } : { totalBytes: 2000, freeBytes: 100 }),
+  ...overrides,
+});
+
+// The control socket on its own, with fake services and drives, in a throwaway directory.
+async function controlWith(t: TestContext, { config = {}, reader = drivesReader() }: { config?: object; reader?: DiskReader } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ apps: [], ...config }));
+  const store = new ConfigStore(file);
+  const manager = { status: async () => [{ id: 'a', name: 'A', status: 'online', detail: 'fine', canStart: false }] } as unknown as AppManager;
+  const control = createControlServer({
+    manager, disks: new DiskTable({ reader }), settings: store.config.server, store, tls: { selfSigned: true } as any,
+  });
+  const socket = path.join(dir, 'control.sock');
+  await control.listen(socket);
+  t.after(() => control.close());
+  return { socket, store };
+}
+
+test('control socket tells the menu bar about tracked drives only', async (t) => {
+  const { socket } = await controlWith(t, {
+    config: {
+      trackedDisks: ['Stick · 1000', 'Backup · 2000', 'Gone · 5'],
+      diskLimits: { 'Backup · 2000': { cloudy: { percent: 50 }, stormy: { bytes: 1950 } } },
+    },
+  });
+  const { json } = await viaSocket(socket, 'GET', '/status');
+  assert.equal(json.apps.length, 1);
+  assert.deepEqual(json.disks, [ // a tracked drive that isn't connected is not listed
+    { id: 'Stick · 1000', name: 'Stick', zone: 'sunny', usedBytes: 400, sizeBytes: 1000 }, // 40% of 1000: under the default 80%
+    { id: 'Backup · 2000', name: 'Backup', zone: 'cloudy', usedBytes: 1900, sizeBytes: 2000 }, // over 50%, under 1950 bytes
+  ]);
+});
+
+test('control socket leaves untracked drives alone, and does not even read the disks when there are none tracked', async (t) => {
+  let reads = 0;
+  const { socket, store } = await controlWith(t, { config: { trackedDisks: ['Backup · 2000'] }, reader: drivesReader({ list: async () => { reads += 1; return { AllDisksAndPartitions: [] }; } }) });
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.disks, []);
+  assert.equal(reads, 1);
+
+  store.setDisk('Backup · 2000', { limits: null, tracked: false });
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.disks, []);
+  assert.equal(reads, 1); // still the one read from before
+});
+
+test('a drive list that is slow or broken does not hold up the services', async (t) => {
+  const tracked = { trackedDisks: ['Stick · 1000'] };
+  const hung = await controlWith(t, { config: tracked, reader: drivesReader({ list: () => new Promise(() => {}) }) });
+  const started = Date.now();
+  const slow = await viaSocket(hung.socket, 'GET', '/status');
+  assert.ok(Date.now() - started < 2500, 'answered without waiting for diskutil');
+  assert.equal(slow.json.apps[0].status, 'online');
+  assert.deepEqual(slow.json.disks, []);
+
+  const log = console.error;
+  console.error = () => {};
+  t.after(() => { console.error = log; });
+  const broken = await controlWith(t, { config: tracked, reader: drivesReader({ list: async () => { throw new Error('diskutil failed'); } }) });
+  const failed = await viaSocket(broken.socket, 'GET', '/status');
+  assert.equal(failed.status, 200);
+  assert.equal(failed.json.apps[0].status, 'online');
+  assert.deepEqual(failed.json.disks, []);
 });
