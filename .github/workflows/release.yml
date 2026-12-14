@@ -4,7 +4,8 @@ name: Release
 # publishes a GitHub release tagged v<version>. You choose major, minor or patch and the workflow works out the
 # version: it raises the newest stable release tag (or the version in package.json, if that's higher). A pre-release
 # gets "-pre-release" on the end (1.2.0-pre-release, then 1.2.0-pre-release.2, ...) and is flagged as one on GitHub,
-# which keeps it out of the app's update check. It does not run the tests; the "Tests" workflow does that on every
+# which keeps it out of the app's update check. A stable release also commits the new version to package.json (and
+# package-lock.json) on main, so the next local build and the next release start from it. It does not run the tests; the "Tests" workflow does that on every
 # push to main, so check it's green for the commit you're releasing.
 #
 # With the five signing secrets set (see README, "Signing and notarization") the app and the DMG are signed with a
@@ -49,7 +50,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60 # two notarizations (the app, then the DMG), each usually a few minutes, at most 30
     permissions:
-      contents: write # create the tag and the release
+      contents: write # create the tag and the release, and push the version bump to main
     env:
       GH_TOKEN: ${{ github.token }}
       CREATE_RELEASE: ${{ inputs.create_release }}
@@ -76,8 +77,8 @@ jobs:
           node-version-file: .tool-versions
 
       # The new version is the newest stable release (a v<major>.<minor>.<patch> tag, ignoring pre-releases), or the
-      # version in package.json if that's higher, with the chosen part raised. package.json is only changed on this
-      # runner, so the app is built with the right number; nothing is committed back to main.
+      # version in package.json if that's higher, with the chosen part raised. package.json is changed on this runner
+      # so the app is built with the right number; "Publish the release" commits it back to main for stable releases.
       - name: Work out the version
         id: meta
         run: |
@@ -258,6 +259,26 @@ jobs:
           DMG: ${{ steps.meta.outputs.dmg }}
           NOTARIZED: ${{ steps.signing.outputs.enabled }}
         run: |
+          # A stable release records its version in package.json on main, and the tag points at that commit, so the
+          # tagged source says what it is. Pre-releases don't: their "-pre-release" suffix isn't a version the next
+          # run could raise. If main has moved on since this run started, the push fails before anything is
+          # published; run the release again.
+          target="$GITHUB_SHA"
+          if [ "$PRERELEASE" != "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            if git diff --cached --quiet; then
+              echo "package.json already says ${VERSION}; nothing to commit."
+            else
+              git commit -m "Bump version to ${VERSION}"
+              auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64)"
+              echo "::add-mask::${auth}"
+              git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" push origin HEAD:main
+              target="$(git rev-parse HEAD)"
+            fi
+          fi
+
           cat > "$RUNNER_TEMP/notes.md" <<NOTES
           ## Install
 
@@ -306,7 +327,7 @@ jobs:
           [ "$DRAFT" = "true" ] && flags+=(--draft)
           [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
           gh release create "$TAG" "dist/${DMG}" "dist/${DMG}.sha256" \
-            --target "$GITHUB_SHA" \
+            --target "$target" \
             --title "Server Monitor ${VERSION}" \
             --notes-file "$RUNNER_TEMP/notes.md" \
             --generate-notes \
