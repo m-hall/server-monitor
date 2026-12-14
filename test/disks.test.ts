@@ -129,20 +129,68 @@ test('disks: a drive diskutil cannot describe is listed under its identifier', a
   assert.deepEqual(drives.map((d) => d.name), ['disk0', 'disk2', 'disk3', 'disk4']);
 });
 
-test('disks: results are shared for a moment, and failures reach the caller', async () => {
+test('disks: results are remembered for an hour', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
   let calls = 0;
   const table = new DiskTable({ reader: reader({ list: async () => { calls += 1; return list; } }) });
   await Promise.all([table.drives(), table.drives()]);
   assert.equal(calls, 1);
 
-  const failing = new DiskTable({ reader: reader({ list: async () => { throw new DiskListError('diskutil failed'); } }) });
-  const log = console.error;
-  console.error = () => {};
-  try {
-    await assert.rejects(failing.drives(), /diskutil failed/);
-  } finally {
-    console.error = log;
-  }
+  t.mock.timers.tick(59 * 60_000);
+  await table.drives();
+  assert.equal(calls, 1);
+  t.mock.timers.tick(2 * 60_000);
+  await table.drives();
+  assert.equal(calls, 2);
+});
+
+test('disks: a failure is reported, and not remembered', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  let failing = true;
+  const table = new DiskTable({
+    reader: reader({ list: async () => { if (failing) throw new DiskListError('diskutil failed'); return list; } }),
+  });
+  await assert.rejects(table.drives(), /diskutil failed/);
+  failing = false;
+  assert.equal((await table.drives()).length, 3); // asked again straight away, not an hour later
+});
+
+test('disks: refreshing one drive reads only that drive and leaves the others as they were', async () => {
+  const asked: string[] = [];
+  let backupsFree = 1_500_000_000_000;
+  const table = new DiskTable({
+    reader: reader({
+      info: async (id) => { asked.push(id); return infos[id] ?? {}; },
+      space: async (mountPoint) => (mountPoint === '/Volumes/Backups' ? { totalBytes: 1_999_000_000_000, freeBytes: backupsFree } : space[mountPoint] ?? null),
+    }),
+  });
+  const before = await table.drives();
+  const internalBefore = before[0];
+  asked.length = 0;
+  backupsFree = 100;
+
+  const fresh = await table.refresh('disk2');
+  assert.deepEqual(asked, ['disk2']);
+  assert.equal(fresh?.volumes[1].freeBytes, 100);
+  const after = await table.drives();
+  assert.deepEqual(after.map((d) => d.id), ['disk0', 'disk2', 'disk3']);
+  assert.equal(after[0], internalBefore); // untouched
+  assert.equal(after[1].volumes[1].freeBytes, 100);
+});
+
+test('disks: refreshing a drive that has been unplugged drops it, and one that has been plugged in adds it', async () => {
+  let connected = list;
+  const table = new DiskTable({ reader: reader({ list: async () => connected }) });
+  await table.drives();
+
+  connected = { AllDisksAndPartitions: list.AllDisksAndPartitions!.filter((d) => d.DeviceIdentifier !== 'disk2') };
+  assert.equal(await table.refresh('disk2'), null);
+  assert.deepEqual((await table.drives()).map((d) => d.id), ['disk0', 'disk3']);
+
+  connected = list;
+  assert.equal((await table.refresh('disk2'))?.id, 'disk2');
+  assert.deepEqual((await table.drives()).map((d) => d.id), ['disk0', 'disk2', 'disk3']);
+  assert.equal(await table.refresh('disk99'), null);
 });
 
 test('disks: a Fusion drive (two partitions, one container) lists its volumes once', () => {

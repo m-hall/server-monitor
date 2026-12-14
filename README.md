@@ -264,6 +264,11 @@ it is **Mounted** or **Not mounted**, where it is mounted, and how much space is
 plugged in but not mounted (a disk you've ejected the volume of, or one macOS couldn't read) is still listed, with
 **Not mounted** in place of a mount point.
 
+The list is remembered for an hour (each drive shows when it was last checked), because drives rarely change and
+reading them takes a few `diskutil` calls. **Refresh** on a drive reads just that drive again, for example after
+you've mounted one of its volumes. **Refresh all** reads everything, which is also how a drive you've just plugged in
+shows up. A drive that has been unplugged disappears when you refresh it.
+
 Read-only: it only reads, and nothing on this tab can mount, unmount or erase anything. The information comes from
 `diskutil`, and the space from the file system itself, so it is the same as Finder and Disk Utility show.
 

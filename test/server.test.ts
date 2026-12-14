@@ -117,6 +117,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   const noCsrf = { Cookie: cookie };
   const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
   for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
+    ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
     ['PUT', '/api/config/apps/x'], ['PUT', '/api/config/polling'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
     assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
     assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
@@ -222,6 +223,40 @@ test('disk list', async (t) => {
   assert.equal(res.json.disks.length, 1);
   const [stick] = res.json.disks[0].volumes;
   assert.deepEqual([stick.name, stick.mounted, stick.mountPoint, stick.usedBytes, stick.freeBytes], ['Stick', true, '/Volumes/Stick', 500, 400]);
+});
+
+test('disks can be refreshed one at a time or all together', async (t) => {
+  let free = 400;
+  let connected = ['disk9'];
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: connected.map((id) => ({
+        DeviceIdentifier: id, Size: 1000,
+        Partitions: [{ DeviceIdentifier: `${id}s1`, Content: 'Apple_HFS', Size: 1000, VolumeName: id, MountPoint: `/Volumes/${id}` }],
+      })),
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 900, freeBytes: free }),
+  };
+  const { get, send } = await boot(t, { disks: new DiskTable({ reader }) });
+  assert.equal((await get('/api/disks')).json.disks[0].volumes[0].freeBytes, 400);
+
+  free = 50; // remembered for an hour, so the page doesn't see this on its own...
+  assert.equal((await get('/api/disks')).json.disks[0].volumes[0].freeBytes, 400);
+  const one = await send('POST', '/api/disks/disk9/refresh', {});
+  assert.equal(one.status, 200); // ...but a refresh does
+  assert.equal(one.json.disk.volumes[0].freeBytes, 50);
+  assert.equal((await get('/api/disks')).json.disks[0].volumes[0].freeBytes, 50);
+
+  assert.equal((await send('POST', '/api/disks/disk7/refresh', {})).status, 404); // not connected
+  assert.equal((await send('POST', '/api/disks/not-a-disk/refresh', {})).status, 404);
+
+  connected = ['disk9', 'disk10']; // a new drive is only found by refreshing all
+  assert.equal((await get('/api/disks')).json.disks.length, 1);
+  const all = await send('POST', '/api/disks/refresh', {});
+  assert.deepEqual(all.json.disks.map((d: any) => d.id), ['disk9', 'disk10']);
+  assert.equal((await get('/api/disks')).json.disks.length, 2);
 });
 
 test('disk list says why it failed', async (t) => {

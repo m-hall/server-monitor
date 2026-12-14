@@ -104,7 +104,9 @@ td .cmd { display: block; color: var(--muted); font-size: 0.75rem; max-width: 36
 .badge { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 0.75rem; color: var(--muted); }
 .disks { display: grid; gap: 12px; }
 .disk { display: grid; gap: 10px; }
-.disk-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; justify-content: space-between; }
+.disk-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.disk-head .name { flex: 1; }
+.toolbar .spacer { flex: 1; }
 td.mounted { color: var(--online); font-weight: 600; }
 td.unmounted { color: var(--muted); }
 td meter { display: block; width: 100%; min-width: 80px; height: 6px; margin-top: 4px; }

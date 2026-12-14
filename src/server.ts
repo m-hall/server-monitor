@@ -125,6 +125,8 @@ const ID = '([a-z0-9][a-z0-9_-]{0,63})';
 const ROUTES = {
   appStart: new RegExp(`^/api/apps/${ID}/start$`),
   appQuit: new RegExp(`^/api/apps/${ID}/quit$`),
+  disksRefresh: /^\/api\/disks\/refresh$/,
+  diskRefresh: /^\/api\/disks\/(disk\d{1,6})\/refresh$/,
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
   configPolling: /^\/api\/config\/polling$/,
@@ -399,6 +401,15 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
         console.log(`${stamp()} ${force === true ? 'force quit' : 'quit'} app "${m[1]}": ${list} by ${session.username} from ${ip}`);
       }
       return send(res, result.code, result.ok ? { ok: true, signalled: result.signalled, skipped: result.skipped } : { error: result.error });
+    }
+
+    if (req.method === 'POST' && ROUTES.disksRefresh.test(url.pathname)) {
+      return send(res, 200, { disks: await disks.reload() });
+    }
+
+    if (req.method === 'POST' && (m = ROUTES.diskRefresh.exec(url.pathname))) {
+      const disk = await disks.refresh(m[1]);
+      return disk ? send(res, 200, { disk }) : send(res, 404, { error: 'That disk is no longer connected' });
     }
 
     if (req.method === 'POST' && (m = ROUTES.procQuit.exec(url.pathname))) {

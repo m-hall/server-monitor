@@ -358,7 +358,9 @@ function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
   const title = el('div', 'name', drive.name);
   const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];
   for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
-  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)}`));
+  const refresh = button('Refresh', 'small', () => refreshDisk(drive, refresh));
+  refresh.title = 'Read this disk again. The list is otherwise remembered for an hour.';
+  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`), refresh);
   card.append(head);
 
   const volumes = drive.volumes.filter((v) => showSystem || !v.system);
@@ -380,6 +382,34 @@ function diskCard(drive: DiskDrive, showSystem: boolean): HTMLDivElement {
   card.append(wrap);
   if (hidden) card.append(el('div', 'sub', `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.`));
   return card;
+}
+
+async function refreshDisk(drive: DiskDrive, trigger: HTMLButtonElement): Promise<void> {
+  trigger.disabled = true;
+  try {
+    const { disk } = await api(`/api/disks/${encodeURIComponent(drive.id)}/refresh`, { method: 'POST', body: {} });
+    state.disks = state.disks.map((d) => (d.id === drive.id ? disk : d));
+    banner('');
+  } catch (err) {
+    const { status, message } = err as ApiError;
+    if (status === 404) state.disks = state.disks.filter((d) => d.id !== drive.id); // unplugged since it was last read
+    else banner(`Could not refresh ${drive.name}: ${message}`);
+  }
+  renderDisks();
+}
+
+async function refreshAllDisks(): Promise<void> {
+  const trigger = $<HTMLButtonElement>('disks-refresh');
+  trigger.disabled = true;
+  try {
+    state.disks = (await api('/api/disks/refresh', { method: 'POST', body: {} })).disks;
+    banner('');
+    renderDisks();
+  } catch (err) {
+    banner(`Could not refresh the disks: ${(err as Error).message}`);
+  } finally {
+    trigger.disabled = false;
+  }
 }
 
 function volumeRow(v: DiskVolume): HTMLTableRowElement {
@@ -608,6 +638,7 @@ $('tab-services').addEventListener('click', () => selectTab('services'));
 $('tab-processes').addEventListener('click', () => selectTab('processes'));
 $('tab-disks').addEventListener('click', () => selectTab('disks'));
 $<HTMLInputElement>('disk-system').addEventListener('change', renderDisks);
+$('disks-refresh').addEventListener('click', refreshAllDisks);
 $<HTMLInputElement>('proc-filter').addEventListener('input', renderProcesses);
 $<HTMLSelectElement>('proc-sort').addEventListener('change', renderProcesses);
 $<HTMLInputElement>('proc-mine').addEventListener('change', refresh);

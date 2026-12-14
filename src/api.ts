@@ -110,5 +110,6 @@ export interface DiskDrive {
   internal: boolean;
   solidState: boolean | null;
   protocol: string; // "USB", "Apple Fabric" ...
+  checkedAt: number; // when it was last read; the list is remembered for an hour
   volumes: DiskVolume[];
 }

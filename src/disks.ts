@@ -59,7 +59,9 @@ export interface DiskReader {
   space(mountPoint: string): Promise<Space | null>;
 }
 
-const CACHE_TTL_MS = 3000;
+// Drives rarely change, and reading them costs a few processes. A drive that has just been plugged in or ejected is
+// picked up with the refresh buttons instead.
+const CACHE_TTL_MS = 60 * 60_000;
 const SPACE_TIMEOUT_MS = 3000;
 
 // APFS volumes that macOS creates for itself. They are real, but nobody goes looking for them.
@@ -119,9 +121,12 @@ const macDisks: DiskReader = {
 
 const idNumber = (id: string) => Number(/\d+/.exec(id)?.[0] ?? 0);
 
+// Internal drives first, then in the order macOS numbers them.
+const byPosition = (a: DiskDrive, b: DiskDrive) => Number(b.internal) - Number(a.internal) || idNumber(a.id) - idNumber(b.id);
+
 // Turns what diskutil said into the drives we show: only real hardware (not mounted disk images such as the Xcode
 // simulators), each with its volumes. Sizes of mounted volumes are filled in afterwards, by fillSpace().
-function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo>): DiskDrive[] {
+function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo>, checkedAt = Date.now()): DiskDrive[] {
   const all = list.AllDisksAndPartitions ?? [];
   const containers = new Map<string, ListedDisk>(); // physical partition -> the APFS container stored on it
   for (const disk of all) for (const store of disk.APFSPhysicalStores ?? []) containers.set(store.DeviceIdentifier, disk);
@@ -188,10 +193,11 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
       internal: info.Internal ?? false,
       solidState: info.SolidState ?? null,
       protocol: info.BusProtocol ?? '',
+      checkedAt,
       volumes,
     });
   }
-  return drives.sort((a, b) => Number(b.internal) - Number(a.internal) || idNumber(a.id) - idNumber(b.id));
+  return drives.sort(byPosition);
 }
 
 // What each mounted volume has used and has left, asked of the file system itself.
@@ -217,19 +223,39 @@ class DiskTable {
     this.lastLoggedAt = 0;
   }
 
-  // Cached for a moment so that several open dashboards share one round of diskutil calls.
+  // Kept for an hour, and shared by everyone who asks in that time.
   drives(): Promise<DiskDrive[]> {
     if (this.cache && Date.now() - this.cache.at < CACHE_TTL_MS) return this.cache.promise;
-    const promise = this.load();
-    this.cache = { at: Date.now(), promise };
-    return promise;
+    return this.reload();
   }
 
-  async load(): Promise<DiskDrive[]> {
+  // Reads every drive again, which is also how a newly connected one is found.
+  reload(): Promise<DiskDrive[]> {
+    const entry = { at: Date.now(), promise: this.load() };
+    this.cache = entry;
+    // a failure must not be remembered for an hour: the next request tries again
+    entry.promise.catch(() => { if (this.cache === entry) this.cache = null; });
+    return entry.promise;
+  }
+
+  // Reads one drive again and puts it in place of what was remembered; the others are left as they were. Resolves to
+  // null when that drive is no longer connected.
+  async refresh(id: string): Promise<DiskDrive | null> {
+    const remembered = await this.drives();
+    const [fresh = null] = await this.load(id);
+    // Changed in place, in one go after the read: two refreshes at once can't undo each other's result.
+    const at = remembered.findIndex((d) => d.id === id);
+    if (fresh && at >= 0) remembered[at] = fresh;
+    else if (fresh) remembered.push(fresh), remembered.sort(byPosition);
+    else if (at >= 0) remembered.splice(at, 1);
+    return fresh;
+  }
+
+  async load(only?: string): Promise<DiskDrive[]> {
     try {
-      return await this.read();
+      return await this.read(only);
     } catch (err) {
-      // Logged at most once a minute: the dashboard polls every few seconds.
+      // Logged at most once a minute, in case something keeps asking.
       if (Date.now() - this.lastLoggedAt > 60_000) {
         this.lastLoggedAt = Date.now();
         console.error(`${new Date().toISOString()} ${(err as Error).message}`);
@@ -238,16 +264,17 @@ class DiskTable {
     }
   }
 
-  async read(): Promise<DiskDrive[]> {
+  // All the drives, or just the one called `only`.
+  async read(only?: string): Promise<DiskDrive[]> {
     const [list, apfs] = await Promise.all([this.reader.list(), this.reader.apfs()]);
-    const ids = (list.AllDisksAndPartitions ?? []).filter((d) => !d.APFSPhysicalStores).map((d) => d.DeviceIdentifier);
+    const ids = (list.AllDisksAndPartitions ?? []).filter((d) => !d.APFSPhysicalStores && (only === undefined || d.DeviceIdentifier === only)).map((d) => d.DeviceIdentifier);
     const infos = new Map<string, DiskInfo>();
     await Promise.all(ids.map(async (id) => {
       try {
         infos.set(id, await this.reader.info(id));
       } catch { /* a disk we can't describe is still listed, under its identifier */ }
     }));
-    const drives = buildDrives(list, apfs, infos);
+    const drives = buildDrives(list, apfs, infos).filter((d) => only === undefined || d.id === only);
     await fillSpace(drives, this.reader);
     return drives;
   }
