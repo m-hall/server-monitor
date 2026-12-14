@@ -103,7 +103,8 @@ run the tests**: the Tests workflow does, on every push to `main`, so step 2 is 
 stops straight away if that tag already exists or the run isn't on `main`. The options when you run it:
 
 - **Publish a GitHub release**: untick it for a dry run. The DMG is built and kept with that run (Actions →
-  the run → Artifacts) but nothing is published.
+  the run → Artifacts, where the DMG and its checksum download as themselves, not inside a zip) but nothing is
+  published.
 - **Draft**: create the release unpublished so you can look it over first.
 - **Pre-release**: mark it as one.
 

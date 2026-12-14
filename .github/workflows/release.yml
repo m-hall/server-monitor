@@ -87,13 +87,22 @@ jobs:
       - name: Build the app and the DMG
         run: macos/make-dmg.sh
 
+      # archive: false uploads the file itself instead of wrapping it in a zip. (Zipped, the artifact had to be named
+      # after the DMG, and unzipping it produced a *folder* called Server-Monitor-x.y.z-arm64.dmg with the real DMG
+      # inside it.) It allows one file per artifact, so the checksum gets its own; the artifact name is the file name.
       - name: Keep the DMG with this run
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ steps.meta.outputs.dmg }}
-          path: |
-            dist/*.dmg
-            dist/*.dmg.sha256
+          path: dist/${{ steps.meta.outputs.dmg }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Keep its checksum with this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/${{ steps.meta.outputs.dmg }}.sha256
+          archive: false
           if-no-files-found: error
           retention-days: 30
 
@@ -154,6 +163,6 @@ jobs:
             if [ "$CREATE_RELEASE" = "true" ]; then
               echo "- Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
             else
-              echo "- Dry run: no release was created. The DMG is attached to this run as an artifact."
+              echo "- Dry run: no release was created. The DMG and its checksum are attached to this run as artifacts."
             fi
           } >> "$GITHUB_STEP_SUMMARY"
