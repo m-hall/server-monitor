@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory) // menu bar only, no Dock icon
+        NSApp.mainMenu = MainMenu.make()      // without an Edit menu, Cmd+V/C/X/A do nothing in our dialogs
 
         if !Paths.isDevOverride, quitIfAlreadyRunning() { return }
 

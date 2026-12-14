@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 var failures = 0
 func check(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -36,6 +36,21 @@ check(Summary.validateLogin(username: "mi\na", password: "long-enough-pw", confi
 let json = #"{"version":"1.0.0","port":8443,"selfSigned":true,"apps":[{"id":"a","name":"A","status":"online","detail":"1 process","canStart":false}]}"#
 let decoded = try? JSONDecoder().decode(StatusResponse.self, from: Data(json.utf8))
 check(decoded?.apps.first?.name == "A" && decoded?.port == 8443, "decodes control socket status JSON")
+
+// main menu: without an Edit menu, paste/copy/cut/select-all silently fail in a menu-bar-only app's dialogs
+let edit = MainMenu.make().items.compactMap(\.submenu).first { $0.title == "Edit" }
+func binding(_ key: String, shift: Bool = false) -> String? {
+    edit?.items.first { $0.keyEquivalent == key && $0.keyEquivalentModifierMask == (shift ? [.command, .shift] : .command) }
+        .map { NSStringFromSelector($0.action!) }
+}
+check(edit != nil, "main menu has an Edit menu")
+check(binding("v") == "paste:", "Cmd+V is wired to paste:")
+check(binding("c") == "copy:", "Cmd+C is wired to copy:")
+check(binding("x") == "cut:", "Cmd+X is wired to cut:")
+check(binding("a") == "selectAll:", "Cmd+A is wired to selectAll:")
+check(binding("z") == "undo:", "Cmd+Z is wired to undo:")
+check(binding("z", shift: true) == "redo:", "Cmd+Shift+Z is wired to redo:")
+check(edit?.items.allSatisfy { $0.isSeparatorItem || $0.target == nil } == true, "Edit items target the first responder (so they act on whichever field is focused)")
 
 print(failures == 0 ? "\nall Swift model tests passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
