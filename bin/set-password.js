@@ -5,7 +5,7 @@
 // Non-interactive (e.g. scripts): printf 'username\npassword\n' | npm run set-password
 
 const readline = require('node:readline');
-const { loadConfig } = require('../src/config');
+const { ConfigStore } = require('../src/config');
 const { hashPassword, saveUser, MIN_PASSWORD_LENGTH } = require('../src/auth');
 
 function askHidden(prompt) {
@@ -52,7 +52,7 @@ async function readAnswers() {
 }
 
 async function main() {
-  const config = loadConfig(process.env.MONITOR_CONFIG || undefined);
+  const { config } = new ConfigStore(process.env.MONITOR_CONFIG || undefined); // creates config.json on first use
   const { username, password, again } = await readAnswers();
   if (!username) throw new Error('Username cannot be empty.');
   if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);

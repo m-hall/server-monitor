@@ -2,22 +2,76 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const net = require('node:net');
 const http = require('node:http');
-const { normalize } = require('../src/config');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { normalize, ConfigStore } = require('../src/config');
 const { runCheck } = require('../src/checks');
+const { ProcessTable, processHealth, parsePs, parseLsof } = require('../src/procs');
 const { hashPassword, verifyPassword, LoginThrottle, SessionStore } = require('../src/auth');
 
 const listen = (server) => new Promise((r) => server.listen(0, '127.0.0.1', () => r(server.address().port)));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uniqueArg = () => String(100000 + Math.floor(Math.random() * 900000));
+
+function spawnSleeper() {
+  const arg = uniqueArg();
+  const child = spawn('sleep', [arg], { stdio: 'ignore' });
+  return { child, arg };
+}
 
 test('config rejects bad input', () => {
   const app = { id: 'a', name: 'A', check: { type: 'port', port: 80 } };
-  assert.throws(() => normalize({ apps: [{ ...app, id: 'Bad ID' }] }), /id must match/);
+  assert.throws(() => normalize({ apps: [{ ...app, id: 'Bad ID' }] }), /id must be/);
   assert.throws(() => normalize({ apps: [app, app] }), /duplicated/);
   assert.throws(() => normalize({ apps: [{ ...app, check: { type: 'port', port: 99999 } }] }), /port/);
   assert.throws(() => normalize({ apps: [{ ...app, check: { type: 'nope' } }] }), /check.type/);
-  assert.throws(() => normalize({ apps: [{ ...app, start: '' }] }), /start/);
-  assert.equal(normalize({ apps: [app] }).apps[0].start, null);
+  assert.throws(() => normalize({ apps: [{ ...app, check: { type: 'process' } }] }), /needs "name"/);
+  assert.throws(() => normalize({ apps: [{ ...app, process: {} }] }), /needs "name"/);
+  assert.throws(() => normalize({ apps: [{ ...app, start: 5 }] }), /start/);
+  assert.throws(() => normalize({ apps: [{ ...app, startGraceSeconds: -1 }] }), /startGraceSeconds/);
+  assert.throws(() => normalize({ server: { killScope: 'everything' }, apps: [] }), /killScope/);
+  const ok = normalize({ apps: [app] });
+  assert.equal(ok.apps[0].start, null);
+  assert.equal(ok.server.killScope, 'any');
+  assert.equal(ok.server.allowConfigEdit, true);
+});
+
+test('ConfigStore persists edits atomically and rejects invalid ones untouched', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
+  const file = path.join(dir, 'config.json');
+  try {
+    const store = new ConfigStore(file); // creates a default file
+    assert.deepEqual(store.apps, []);
+
+    const saved = store.upsert('web', {
+      id: 'web', name: ' Web ', description: '', check: { type: 'http', url: 'http://127.0.0.1:3000/' },
+      process: { pattern: 'npm start' }, start: ' npm start ', cwd: '', startGraceSeconds: 30,
+    });
+    assert.deepEqual(saved, {
+      id: 'web', name: 'Web',
+      check: { type: 'http', url: 'http://127.0.0.1:3000/' },
+      process: { pattern: 'npm start' }, start: 'npm start',
+    });
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps, [saved]);
+    assert.equal(new ConfigStore(file).apps[0].name, 'Web'); // survives a reload
+
+    const before = fs.readFileSync(file, 'utf8');
+    assert.throws(() => store.upsert('bad', { id: 'bad', name: 'x', check: { type: 'port', port: 0 } }), /port/);
+    assert.throws(() => store.upsert('web', { id: 'other', name: 'x', check: { type: 'port', port: 1 } }), /does not match/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(store.apps.length, 1);
+
+    assert.equal(store.remove('nope'), false);
+    assert.equal(store.remove('web'), true);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps, []);
+    assert.deepEqual(fs.readdirSync(dir), ['config.json']); // no temp files left behind
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('port check', async () => {
@@ -39,15 +93,82 @@ test('http check honours status', async () => {
   server.close();
 });
 
-test('process check', async () => {
-  const child = require('node:child_process').spawn('sleep', ['30']);
+test('parsePs / parseLsof handle spaces in names and padded dates', () => {
+  const ps =
+    '  501     1   501 mia   Ss   1.5  2048 01:02:03 Mon Dec  4 10:08:00 2026   /Applications/Plex Media Server.app/Contents/MacOS/Plex Media Server\n' +
+    '    7   501   501 mia   T    0.0   100    05:00 Mon Dec 14 10:08:00 2026   (zsh)\n' +
+    'garbage line\n';
+  const cmd = '  501 /Applications/Plex Media Server.app/Contents/MacOS/Plex Media Server -flag\n    7 -zsh\n';
+  const procs = parsePs(ps, cmd);
+  assert.equal(procs.length, 2);
+  assert.equal(procs[0].name, 'Plex Media Server');
+  assert.equal(procs[0].command.endsWith('-flag'), true);
+  assert.equal(procs[0].started, 'Mon Dec 4 10:08:00 2026');
+  assert.deepEqual(procs[1].flags, ['stopped']);
+
+  const ports = parseLsof('p10\nn*:3000\nn[::1]:3000\nn127.0.0.1:8080\np11\nn*:22\n');
+  assert.deepEqual(ports.get(10), [3000, 8080]);
+  assert.deepEqual(ports.get(11), [22]);
+});
+
+test('processHealth', () => {
+  const p = (pid, flags = []) => ({ pid, flags });
+  assert.equal(processHealth([]).online, false);
+  assert.match(processHealth([p(1, ['zombie'])]).detail, /zombie/);
+  assert.equal(processHealth([p(1, ['stopped'])]).stalled, true);
+  assert.equal(processHealth([p(1, ['stopped']), p(2)]).online, true);
+  assert.equal(processHealth([p(1), p(2)]).online, true);
+});
+
+test('process table finds, protects and signals real processes', async () => {
+  const table = new ProcessTable();
+  const { child, arg } = spawnSleeper();
   try {
-    assert.equal((await runCheck({ type: 'process', name: 'sleep' })).online, true);
-    assert.equal((await runCheck({ type: 'process', pattern: 'sleep 30' })).online, true);
+    await sleep(150);
+    const found = await table.matching({ pattern: `sleep ${arg}` }, { fresh: true });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].pid, child.pid);
+    assert.equal(found[0].name, 'sleep');
+    assert.equal((await table.matching({ name: 'sleep' }, { fresh: true })).some((p) => p.pid === child.pid), true);
+
+    // The monitor and its parents never match, even if their command line contains the pattern.
+    const self = await table.matching({ pattern: 'node' }, { fresh: true });
+    assert.equal(self.some((p) => p.pid === process.pid || table.ancestors.has(p.pid)), false);
+
+    // Protection rules
+    const all = await table.snapshot();
+    assert.match(table.protectionReason(all.find((p) => p.pid === 1)), /another user/);
+    assert.match(table.protectionReason(all.find((p) => p.pid === process.pid) || { pid: process.pid, uid: process.getuid(), name: 'node' }), /monitor/);
+    assert.match(table.protectionReason({ pid: 99999, uid: process.getuid(), name: 'loginwindow' }), /protected/);
+    assert.equal(table.protectionReason(found[0]), null);
+
+    // pid-reuse guard: wrong start time is refused and nothing is killed
+    const refused = await table.signal(child.pid, { force: true, started: 'Mon Jan 1 00:00:00 1990' });
+    assert.equal(refused.ok, false);
+    assert.match(refused.error, /different process/);
+    assert.equal(child.exitCode, null);
+
+    // A stopped process is reported as stalled
+    process.kill(child.pid, 'SIGSTOP');
+    await sleep(150);
+    const stopped = processHealth(await table.matching({ pattern: `sleep ${arg}` }, { fresh: true }));
+    assert.equal(stopped.stalled, true);
+
+    // SIGTERM can't be handled by `sleep`, so it dies; but a stopped process only dies on SIGKILL
+    const killed = await table.signal(child.pid, { force: true, started: found[0].started });
+    assert.equal(killed.ok, true);
+    assert.equal(killed.signal, 'SIGKILL');
+    await new Promise((r) => (child.exitCode !== null || child.signalCode ? r() : child.once('exit', r)));
+    assert.equal(child.signalCode, 'SIGKILL');
+    assert.equal((await table.signal(child.pid, {})).ok, false); // already gone
   } finally {
-    child.kill();
+    child.kill('SIGKILL');
   }
-  assert.equal((await runCheck({ type: 'process', name: 'definitely-not-running-xyz' })).online, false);
+});
+
+test('signalMatching reports when nothing matches', async () => {
+  const result = await new ProcessTable().signalMatching({ pattern: `nothing-runs-${uniqueArg()}` }, true);
+  assert.equal(result.ok, false);
 });
 
 test('password hashing', async () => {

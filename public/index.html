@@ -26,9 +26,120 @@
         <button id="logout" type="button">Sign out</button>
       </div>
     </header>
+    <nav class="tabs" role="tablist">
+      <button id="tab-services" type="button" role="tab" aria-selected="true">Services</button>
+      <button id="tab-processes" type="button" role="tab" aria-selected="false">Processes</button>
+    </nav>
     <p id="banner" class="error" role="alert" hidden></p>
-    <ul id="apps" class="apps"></ul>
+
+    <section id="view-services">
+      <div class="toolbar">
+        <button id="add-service" type="button" class="primary">Add service</button>
+      </div>
+      <p id="empty" class="muted" hidden>
+        No services yet. Add one, or pick a running program on the Processes tab and press <b>Monitor</b>.
+      </p>
+      <ul id="apps" class="apps"></ul>
+    </section>
+
+    <section id="view-processes" hidden>
+      <div class="toolbar">
+        <input id="proc-filter" type="search" placeholder="Filter by name, pid, port or command" aria-label="Filter processes">
+        <label class="check"><input id="proc-mine" type="checkbox" checked> Only mine</label>
+        <select id="proc-sort" aria-label="Sort processes">
+          <option value="cpu">Sort: CPU</option>
+          <option value="mem">Sort: Memory</option>
+          <option value="name">Sort: Name</option>
+          <option value="pid">Sort: PID</option>
+        </select>
+      </div>
+      <p id="proc-count" class="muted"></p>
+      <div class="table-wrap">
+        <table id="procs">
+          <thead>
+            <tr><th>Name</th><th>PID</th><th>State</th><th>CPU</th><th>Memory</th><th>Up</th><th>Ports</th><th></th></tr>
+          </thead>
+          <tbody id="proc-rows"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
+
+  <dialog id="editor">
+    <form id="editor-form" method="dialog" autocomplete="off">
+      <h2 id="editor-title">Add service</h2>
+      <p id="editor-hint" class="hint" hidden></p>
+
+      <label>Name <input name="name" required maxlength="80"></label>
+      <label>ID <input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" title="lowercase letters, digits, - and _"></label>
+      <label>Description <input name="description" maxlength="200"></label>
+
+      <fieldset>
+        <legend>How do we know it's healthy?</legend>
+        <label>Check type
+          <select name="checkType">
+            <option value="process">A process is running</option>
+            <option value="port">A TCP port accepts connections</option>
+            <option value="http">A URL answers</option>
+          </select>
+        </label>
+        <div data-for="process" class="group">
+          <label>Match process by
+            <select name="checkMatchBy">
+              <option value="name">Exact name</option>
+              <option value="pattern">Command line contains</option>
+            </select>
+          </label>
+          <label>Value <input name="checkMatchValue" maxlength="300"></label>
+        </div>
+        <div data-for="port" class="group">
+          <label>Host <input name="host" placeholder="127.0.0.1"></label>
+          <label>Port <input name="port" type="number" min="1" max="65535"></label>
+        </div>
+        <div data-for="http" class="group">
+          <label>URL <input name="url" type="url" placeholder="http://127.0.0.1:3000/health"></label>
+          <label>Expected status (blank = any below 400) <input name="expectStatus" type="number" min="100" max="599"></label>
+          <label class="check"><input name="insecure" type="checkbox"> Accept self-signed certificate</label>
+        </div>
+      </fieldset>
+
+      <fieldset data-for-not="process">
+        <legend>Process to watch (optional)</legend>
+        <p class="hint">Lets you quit the process when the check fails, and shows its CPU and memory.</p>
+        <div class="group">
+          <label>Match process by
+            <select name="procMatchBy">
+              <option value="name">Exact name</option>
+              <option value="pattern">Command line contains</option>
+            </select>
+          </label>
+          <label>Value <input name="procMatchValue" maxlength="300"></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Starting it</legend>
+        <label>Start command (runs as you, in /bin/sh)
+          <textarea name="start" rows="2" spellcheck="false" placeholder="open -a 'My App'"></textarea>
+        </label>
+        <label>Working directory <input name="cwd" spellcheck="false" placeholder="~ is not expanded; use a full path"></label>
+        <label>Wait this many seconds before calling a started app unresponsive
+          <input name="startGraceSeconds" type="number" min="0" max="3600" value="30">
+        </label>
+      </fieldset>
+
+      <label id="password-row">Confirm your password to save
+        <input name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <p id="editor-error" class="error" role="alert"></p>
+      <div class="actions">
+        <button id="editor-delete" type="button" class="danger" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button id="editor-cancel" type="button">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="/app.js"></script>
 </body>

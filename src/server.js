@@ -5,10 +5,11 @@ const https = require('node:https');
 const path = require('node:path');
 const { Authenticator, SessionStore, LoginThrottle } = require('./auth');
 const { AppManager } = require('./apps');
+const { ProcessTable, matchesProc } = require('./procs');
 
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
 const COOKIE = '__Host-session'; // requires Secure + Path=/ + no Domain
-const MAX_BODY = 4096;
+const MAX_BODY = 8192;
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -58,14 +59,26 @@ function readJson(req) {
   });
 }
 
-function createServer({ config, user, tls }) {
+const ID = '([a-z0-9][a-z0-9_-]{0,63})';
+const ROUTES = {
+  appStart: new RegExp(`^/api/apps/${ID}/start$`),
+  appQuit: new RegExp(`^/api/apps/${ID}/quit$`),
+  procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
+  configApp: new RegExp(`^/api/config/apps/${ID}$`),
+};
+
+function createServer({ store, user, tls, procs = new ProcessTable() }) {
+  const { server: settings } = store.config;
   const statics = loadStatic();
   const auth = new Authenticator(user);
-  const sessions = new SessionStore(config.server.sessionHours * 3600_000);
+  const sessions = new SessionStore(settings.sessionHours * 3600_000);
   const throttle = new LoginThrottle();
-  const manager = new AppManager(config.apps, config.server.dataDir);
+  const manager = new AppManager(store, procs, settings.dataDir);
   // HSTS would make a self-signed cert impossible to click through, so only send it with a real one.
   const hsts = !tls.selfSigned;
+  const features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit };
+
+  const stamp = () => new Date().toISOString();
 
   function send(res, status, body, extra = {}) {
     const isJson = typeof body !== 'string' && !Buffer.isBuffer(body);
@@ -90,12 +103,65 @@ function createServer({ config, user, tls }) {
     return `${COOKIE}=${value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=${maxAge}`;
   }
 
+  const isJsonRequest = (req) => String(req.headers['content-type'] || '').startsWith('application/json');
+  const sameOrigin = (req) => !req.headers.origin || req.headers.origin === `https://${req.headers.host}`;
+
   // State-changing requests must be JSON, same-origin, and carry the per-session CSRF token.
   function csrfOk(req, session) {
-    if (!String(req.headers['content-type'] || '').startsWith('application/json')) return false;
-    const origin = req.headers.origin;
-    if (origin && origin !== `https://${req.headers.host}`) return false;
-    return Boolean(session) && req.headers['x-csrf-token'] === session.csrf;
+    return isJsonRequest(req) && sameOrigin(req) && Boolean(session) && req.headers['x-csrf-token'] === session.csrf;
+  }
+
+  // Re-asks for the password before changing what the monitor will run. Shares the login lockout,
+  // so a stolen session cookie can't be used to guess the password either.
+  async function confirmPassword(res, ip, password) {
+    const wait = throttle.retryAfterMs(ip);
+    if (wait > 0) {
+      send(res, 429, { error: 'Too many attempts. Try again later.' }, { headers: { 'Retry-After': String(Math.ceil(wait / 1000)) } });
+      return false;
+    }
+    const ok = typeof password === 'string' && password.length <= 1024 && (await auth.check(user.username, password));
+    if (!ok) {
+      throttle.fail(ip);
+      console.warn(`${stamp()} wrong password on config change from ${ip}`);
+      send(res, 403, { error: 'Password is incorrect' });
+      return false;
+    }
+    throttle.succeed(ip);
+    return true;
+  }
+
+  async function listProcesses(showAll) {
+    const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
+    const uid = process.getuid();
+    const apps = store.apps;
+    return all
+      .filter((p) => showAll || p.uid === uid)
+      .map((p) => {
+        const reason = procs.protectionReason(p);
+        return {
+          pid: p.pid,
+          ppid: p.ppid,
+          name: p.name,
+          user: p.user,
+          mine: p.uid === uid,
+          stat: p.stat,
+          flags: p.flags,
+          cpu: p.cpu,
+          rssKb: p.rssKb,
+          etime: p.etime,
+          started: p.started,
+          command: p.command,
+          ports: ports.get(p.pid) || [],
+          monitoredBy: apps
+            .filter((a) => {
+              const m = manager.matcherFor(a);
+              return m && matchesProc(p, m);
+            })
+            .map((a) => a.id),
+          killable: settings.killScope === 'any' && !reason,
+          protectedReason: reason,
+        };
+      });
   }
 
   async function handleApi(req, res, url) {
@@ -106,12 +172,8 @@ function createServer({ config, user, tls }) {
     if (req.method === 'POST' && url.pathname === '/api/login') {
       // Login has no session yet, so it can't carry a CSRF token; the Origin/content-type checks and
       // SameSite=Strict cookie cover it, and logging in as the attacker is the only thing a forged request could do.
-      if (!String(req.headers['content-type'] || '').startsWith('application/json')) {
-        return send(res, 415, { error: 'JSON required' });
-      }
-      if (req.headers.origin && req.headers.origin !== `https://${req.headers.host}`) {
-        return send(res, 403, { error: 'Bad origin' });
-      }
+      if (!isJsonRequest(req)) return send(res, 415, { error: 'JSON required' });
+      if (!sameOrigin(req)) return send(res, 403, { error: 'Bad origin' });
       const wait = throttle.retryAfterMs(ip);
       if (wait > 0) {
         return send(res, 429, { error: 'Too many attempts. Try again later.' }, {
@@ -126,40 +188,87 @@ function createServer({ config, user, tls }) {
         (await auth.check(body.username, body.password));
       if (!ok) {
         throttle.fail(ip);
-        console.warn(`${new Date().toISOString()} failed login from ${ip}`);
+        console.warn(`${stamp()} failed login from ${ip}`);
         return send(res, 401, { error: 'Invalid username or password' });
       }
       throttle.succeed(ip);
       const s = sessions.create(user.username);
-      console.log(`${new Date().toISOString()} login from ${ip}`);
-      return send(res, 200, { username: user.username, csrf: s.csrf }, {
-        headers: { 'Set-Cookie': cookieHeader(s.token, config.server.sessionHours * 3600) },
+      console.log(`${stamp()} login from ${ip}`);
+      return send(res, 200, { username: user.username, csrf: s.csrf, features }, {
+        headers: { 'Set-Cookie': cookieHeader(s.token, settings.sessionHours * 3600) },
       });
     }
 
     if (!session) return send(res, 401, { error: 'Not logged in' });
 
-    if (req.method === 'GET' && url.pathname === '/api/me') {
-      return send(res, 200, { username: session.username, csrf: session.csrf });
-    }
-    if (req.method === 'GET' && url.pathname === '/api/apps') {
-      return send(res, 200, { apps: await manager.status() });
+    if (req.method === 'GET') {
+      if (url.pathname === '/api/me') return send(res, 200, { username: session.username, csrf: session.csrf, features });
+      if (url.pathname === '/api/apps') return send(res, 200, { apps: await manager.status() });
+      if (url.pathname === '/api/processes') {
+        return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
+      }
+      if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), canEdit: features.canEdit });
+      return send(res, 404, { error: 'Not found' });
     }
 
     // Everything below changes state.
-    if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+    if (!['POST', 'PUT', 'DELETE'].includes(req.method)) return send(res, 405, { error: 'Method not allowed' });
     if (!csrfOk(req, session)) return send(res, 403, { error: 'Bad request origin or CSRF token' });
 
-    if (url.pathname === '/api/logout') {
+    if (req.method === 'POST' && url.pathname === '/api/logout') {
       sessions.destroy(token);
       return send(res, 200, { ok: true }, { headers: { 'Set-Cookie': cookieHeader('', 0) } });
     }
 
-    const m = /^\/api\/apps\/([a-z0-9_-]+)\/start$/.exec(url.pathname);
-    if (m) {
+    let m;
+    if (req.method === 'POST' && (m = ROUTES.appStart.exec(url.pathname))) {
       const result = await manager.start(m[1]);
-      if (result.ok) console.log(`${new Date().toISOString()} start "${m[1]}" requested by ${session.username} from ${ip}`);
+      if (result.ok) console.log(`${stamp()} start "${m[1]}" requested by ${session.username} from ${ip}`);
       return send(res, result.code, result.ok ? { ok: true } : { error: result.error });
+    }
+
+    if (req.method === 'POST' && (m = ROUTES.appQuit.exec(url.pathname))) {
+      if (settings.killScope === 'off') return send(res, 403, { error: 'Quitting processes is disabled (server.killScope)' });
+      const { force } = await readJson(req);
+      const result = await manager.quit(m[1], force === true);
+      if (result.ok) {
+        const list = result.signalled.map((s) => `${s.name}(${s.pid})`).join(' ');
+        console.log(`${stamp()} ${force === true ? 'force quit' : 'quit'} app "${m[1]}": ${list} by ${session.username} from ${ip}`);
+      }
+      return send(res, result.code, result.ok ? { ok: true, signalled: result.signalled, skipped: result.skipped } : { error: result.error });
+    }
+
+    if (req.method === 'POST' && (m = ROUTES.procQuit.exec(url.pathname))) {
+      if (settings.killScope !== 'any') {
+        return send(res, 403, { error: 'Quitting arbitrary processes is disabled (server.killScope is not "any")' });
+      }
+      const { force, started } = await readJson(req);
+      if (typeof started !== 'string') return send(res, 400, { error: '"started" is required' });
+      const result = await procs.signal(Number(m[1]), { force: force === true, started });
+      manager.invalidate();
+      if (!result.ok) return send(res, 409, { error: result.error });
+      console.log(`${stamp()} ${result.signal} ${result.name}(${result.pid}) by ${session.username} from ${ip}`);
+      return send(res, 200, result);
+    }
+
+    if ((m = ROUTES.configApp.exec(url.pathname)) && (req.method === 'PUT' || req.method === 'DELETE')) {
+      if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
+      const body = await readJson(req);
+      if (!(await confirmPassword(res, ip, body.password))) return undefined;
+      try {
+        if (req.method === 'PUT') {
+          const app = store.upsert(m[1], body.app);
+          console.log(`${stamp()} saved service "${m[1]}" (start: ${app.start ? JSON.stringify(app.start) : 'none'}) by ${session.username} from ${ip}`);
+          manager.invalidate();
+          return send(res, 200, { app });
+        }
+        if (!store.remove(m[1])) return send(res, 404, { error: 'Unknown service' });
+        console.log(`${stamp()} deleted service "${m[1]}" by ${session.username} from ${ip}`);
+        manager.invalidate();
+        return send(res, 200, { ok: true });
+      } catch (err) {
+        return send(res, 400, { error: err.message.replace(/^config: /, '') });
+      }
     }
     return send(res, 404, { error: 'Not found' });
   }

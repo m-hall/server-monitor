@@ -1,4 +1,6 @@
 node_modules/
 # login hash, TLS private key and app logs
 data/
+# live settings; edited from the web UI
+config.json
 .DS_Store

@@ -3,7 +3,6 @@
 const net = require('node:net');
 const http = require('node:http');
 const https = require('node:https');
-const { execFile } = require('node:child_process');
 
 const DEFAULT_TIMEOUT_MS = 3000;
 
@@ -42,30 +41,13 @@ function checkHttp({ url, expectStatus, insecure }, timeoutMs) {
   });
 }
 
-function checkProcess({ name, pattern }, timeoutMs) {
-  const args = name ? ['-x', '--', name] : ['-f', '--', pattern];
-  return new Promise((resolve) => {
-    execFile('pgrep', args, { timeout: timeoutMs }, (err, stdout) => {
-      if (!err) {
-        const count = stdout.trim().split('\n').filter(Boolean).length;
-        resolve({ online: true, detail: `${count} matching process${count === 1 ? '' : 'es'}` });
-      } else if (err.code === 1) {
-        resolve({ online: false, detail: 'no matching process' });
-      } else {
-        resolve({ online: false, detail: `pgrep failed: ${err.message}` });
-      }
-    });
-  });
-}
-
+// Health checks that don't need the process table (process checks are handled in apps.js).
 async function runCheck(check, timeoutMs = DEFAULT_TIMEOUT_MS) {
   switch (check.type) {
     case 'port':
       return checkPort(check, timeoutMs);
     case 'http':
       return checkHttp(check, timeoutMs);
-    case 'process':
-      return checkProcess(check, timeoutMs);
     default:
       return { online: false, detail: `unknown check type ${check.type}` };
   }

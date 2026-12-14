@@ -4,56 +4,117 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { runCheck } = require('./checks');
+const { processHealth } = require('./procs');
 
 const CACHE_MS = 2000;
 
+function summarize(p) {
+  return {
+    pid: p.pid,
+    name: p.name,
+    stat: p.stat,
+    flags: p.flags,
+    cpu: p.cpu,
+    rssKb: p.rssKb,
+    etime: p.etime,
+    started: p.started,
+  };
+}
+
 class AppManager {
-  constructor(apps, dataDir) {
-    this.apps = new Map(apps.map((a) => [a.id, a]));
+  constructor(store, procs, dataDir) {
+    this.store = store; // ConfigStore: apps can change at runtime
+    this.procs = procs;
     this.logDir = path.join(dataDir, 'logs');
     this.state = new Map(); // id -> { startedAt, lastStart }
     this.cache = null; // { at, promise }
   }
 
-  has(id) {
-    return this.apps.has(id);
+  get(id) {
+    return this.store.apps.find((a) => a.id === id);
+  }
+
+  invalidate() {
+    this.cache = null;
   }
 
   async status() {
     if (this.cache && Date.now() - this.cache.at < CACHE_MS) return this.cache.promise;
-    const promise = Promise.all([...this.apps.values()].map((app) => this.statusOf(app)));
+    const promise = Promise.all(this.store.apps.map((app) => this.statusOf(app)));
     this.cache = { at: Date.now(), promise };
     return promise;
   }
 
+  matcherFor(app) {
+    return app.check.type === 'process' ? app.check : app.process;
+  }
+
   async statusOf(app) {
-    const { online, detail } = await runCheck(app.check);
+    const matcher = this.matcherFor(app);
+    const procs = matcher ? await this.procs.matching(matcher) : [];
+    const health = processHealth(procs);
+
+    let online;
+    let detail;
+    if (app.check.type === 'process') {
+      ({ online, detail } = health);
+    } else {
+      ({ online, detail } = await runCheck(app.check));
+    }
+
     const st = this.state.get(app.id) || {};
-    const starting =
-      !online && st.startedAt && Date.now() - st.startedAt < app.startGraceSeconds * 1000 && !st.lastStart?.failed;
+    const inGrace = st.startedAt && Date.now() - st.startedAt < app.startGraceSeconds * 1000 && !st.lastStart?.failed;
+    let status;
+    if (online) status = 'online';
+    else if (inGrace) status = 'starting';
+    // The process is there but isn't doing its job: this is what you'd force quit.
+    else if (health.stalled || health.running.length > 0) status = 'unresponsive';
+    else status = 'offline';
+    if (status === 'unresponsive' && !health.stalled) detail = `${detail}; process is still running`;
+
     return {
       id: app.id,
       name: app.name,
       description: app.description,
-      status: online ? 'online' : starting ? 'starting' : 'offline',
+      status,
       detail,
       canStart: Boolean(app.start),
+      canQuit: health.running.length > 0,
+      processes: health.running.slice(0, 10).map(summarize),
       lastStart: st.lastStart || null,
       checkedAt: Date.now(),
     };
   }
 
+  // Quits every process matching the app's process matcher. Gracefully (SIGTERM) or forcibly (SIGKILL).
+  async quit(id, force) {
+    const app = this.get(id);
+    if (!app) return { ok: false, code: 404, error: 'Unknown app' };
+    const matcher = this.matcherFor(app);
+    if (!matcher) {
+      return { ok: false, code: 400, error: 'This service has no process to quit. Edit it and set a process to watch.' };
+    }
+    const result = await this.procs.signalMatching(matcher, force);
+    this.invalidate();
+    if (!result.ok) return { ok: false, code: 409, error: result.error };
+    this.state.delete(id); // no longer "starting"
+    return { ok: true, code: 200, ...result };
+  }
+
   // Runs the configured start command. Only the app id comes from the client; the command is
-  // always the one in config.json.
+  // always the one stored in config.json.
   async start(id) {
-    const app = this.apps.get(id);
+    const app = this.get(id);
     if (!app) return { ok: false, code: 404, error: 'Unknown app' };
     if (!app.start) return { ok: false, code: 400, error: 'No start command configured for this app' };
 
-    this.cache = null;
+    this.invalidate();
     const current = await this.statusOf(app);
     if (current.status === 'online') return { ok: false, code: 409, error: 'Already online' };
     if (current.status === 'starting') return { ok: false, code: 409, error: 'Already starting' };
+    if (current.status === 'unresponsive') {
+      return { ok: false, code: 409, error: 'Process is running but unresponsive. Quit it first, then start it.' };
+    }
 
     fs.mkdirSync(this.logDir, { recursive: true, mode: 0o700 });
     const logPath = path.join(this.logDir, `${app.id}.log`);

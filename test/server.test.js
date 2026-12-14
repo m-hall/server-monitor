@@ -7,10 +7,15 @@ const https = require('node:https');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { normalize } = require('../src/config');
+const { spawn } = require('node:child_process');
+const { ConfigStore } = require('../src/config');
 const { hashPassword } = require('../src/auth');
 const { loadTlsCredentials } = require('../src/cert');
 const { createServer } = require('../src/server');
+
+const PASSWORD = 'a-long-test-password';
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const uniqueArg = () => String(100000 + Math.floor(Math.random() * 900000));
 
 function request(port, method, urlPath, { body, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
@@ -18,7 +23,10 @@ function request(port, method, urlPath, { body, headers = {} } = {}) {
     const req = https.request(
       {
         host: '127.0.0.1', port, method, path: urlPath, rejectUnauthorized: false,
-        headers: { ...(payload ? { 'Content-Type': 'application/json' } : {}), ...headers },
+        headers: {
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+          ...headers,
+        },
       },
       (res) => {
         let text = '';
@@ -43,90 +51,256 @@ const freePort = () =>
     });
   });
 
-test('end to end: auth, CSRF, lockout, start', async (t) => {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+// Boots a real HTTPS server on a temp dir and logs in. Returns helpers bound to the session.
+async function boot(t, { server = {}, apps = [] } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data', ...server }, apps }));
+  const store = new ConfigStore(file);
+  const user = { username: 'mia', passwordHash: await hashPassword(PASSWORD) };
+  const srv = createServer({ store, user, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  const { port } = srv.address();
 
-  const appPort = await freePort();
-  const config = normalize({
-    server: { dataDir },
-    apps: [
-      {
-        id: 'echo',
-        name: 'Echo',
-        check: { type: 'port', port: appPort },
-        // starts a tiny TCP listener that exits on its own after a while
-        start: `node -e "require('net').createServer().listen(${appPort},'127.0.0.1');setTimeout(()=>process.exit(),15000)"`,
-      },
-      { id: 'nostart', name: 'No start', check: { type: 'port', port: await freePort() } },
-    ],
-  }, dataDir);
-  const user = { username: 'mia', passwordHash: await hashPassword('a-long-test-password') };
-  const server = createServer({ config, user, tls: loadTlsCredentials(config.server.tls, dataDir) });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  t.after(() => server.close());
-  const { port } = server.address();
+  const login = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: PASSWORD } });
+  assert.equal(login.status, 200);
+  const cookie = login.headers['set-cookie'][0].split(';')[0];
+  const h = { Cookie: cookie, 'X-CSRF-Token': login.json.csrf };
+  return {
+    port, file, store, login, cookie, csrf: login.json.csrf,
+    get: (p) => request(port, 'GET', p, { headers: { Cookie: cookie } }),
+    send: (method, p, body) => request(port, method, p, { body, headers: h }),
+  };
+}
 
-  // static page is public and carries security headers; API is not
+function sleeper(t) {
+  const arg = uniqueArg();
+  const child = spawn('sleep', [arg], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  return { child, arg, pattern: `sleep ${arg}` };
+}
+
+test('auth: public page, protected API, login, CSRF, logout, lockout', async (t) => {
+  const { port, login, cookie, csrf, get, send } = await boot(t);
+
   const page = await request(port, 'GET', '/');
   assert.equal(page.status, 200);
   assert.match(page.headers['content-security-policy'], /script-src 'self'/);
   assert.equal(page.headers['strict-transport-security'], undefined); // self-signed
-  assert.equal((await request(port, 'GET', '/api/apps')).status, 401);
+  for (const p of ['/api/apps', '/api/processes', '/api/config', '/api/me']) {
+    assert.equal((await request(port, 'GET', p)).status, 401, p);
+  }
   assert.equal((await request(port, 'GET', '/../config.json')).status, 404);
 
-  // bad credentials
-  const bad = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'nope' } });
-  assert.equal(bad.status, 401);
-  assert.equal((await request(port, 'POST', '/api/login', { body: { username: 'x', password: 'a-long-test-password' } })).status, 401);
-  // cross-origin login attempt rejected
+  assert.match(login.headers['set-cookie'][0], /^__Host-session=.+; Path=\/; Secure; HttpOnly; SameSite=Strict/);
+  assert.deepEqual(login.json.features, { killScope: 'any', canEdit: true });
+
+  assert.equal((await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'nope' } })).status, 401);
+  assert.equal((await request(port, 'POST', '/api/login', { body: { username: 'x', password: PASSWORD } })).status, 401);
   const xo = await request(port, 'POST', '/api/login', {
-    body: { username: 'mia', password: 'a-long-test-password' },
-    headers: { Origin: 'https://evil.example' },
+    body: { username: 'mia', password: PASSWORD }, headers: { Origin: 'https://evil.example' },
   });
   assert.equal(xo.status, 403);
 
-  // good login
-  const login = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'a-long-test-password' } });
-  assert.equal(login.status, 200);
-  const cookie = login.headers['set-cookie'][0];
-  assert.match(cookie, /^__Host-session=.+; Path=\/; Secure; HttpOnly; SameSite=Strict/);
-  const auth = { Cookie: cookie.split(';')[0] };
-  const csrf = login.json.csrf;
-
-  const list = await request(port, 'GET', '/api/apps', { headers: auth });
-  assert.equal(list.status, 200);
-  assert.deepEqual(list.json.apps.map((a) => [a.id, a.status, a.canStart]), [['echo', 'offline', true], ['nostart', 'offline', false]]);
-
-  // start requires CSRF token
-  assert.equal((await request(port, 'POST', '/api/apps/echo/start', { body: {}, headers: auth })).status, 403);
-  assert.equal((await request(port, 'POST', '/api/apps/echo/start', { body: {}, headers: { ...auth, 'X-CSRF-Token': 'wrong' } })).status, 403);
-  const withCsrf = { ...auth, 'X-CSRF-Token': csrf };
-  assert.equal((await request(port, 'POST', '/api/apps/nostart/start', { body: {}, headers: withCsrf })).status, 400);
-  assert.equal((await request(port, 'POST', '/api/apps/missing/start', { body: {}, headers: withCsrf })).status, 404);
-
-  // real start
-  assert.equal((await request(port, 'POST', '/api/apps/echo/start', { body: {}, headers: withCsrf })).status, 202);
-  let online = false;
-  for (let i = 0; i < 40 && !online; i++) {
-    await new Promise((r) => setTimeout(r, 250));
-    const apps = (await request(port, 'GET', '/api/apps', { headers: auth })).json.apps;
-    online = apps[0].status === 'online';
+  // every state-changing verb needs the CSRF token
+  const noCsrf = { Cookie: cookie };
+  const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
+  for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
+    ['PUT', '/api/config/apps/x'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
+    assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
+    assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
   }
-  assert.ok(online, 'app should come online after start');
-  assert.equal((await request(port, 'POST', '/api/apps/echo/start', { body: {}, headers: withCsrf })).status, 409);
+  const crossOrigin = await request(port, 'POST', '/api/apps/x/start', {
+    body: {}, headers: { Cookie: cookie, 'X-CSRF-Token': csrf, Origin: 'https://evil.example' },
+  });
+  assert.equal(crossOrigin.status, 403);
 
-  // logout invalidates the session
-  assert.equal((await request(port, 'POST', '/api/logout', { body: {}, headers: withCsrf })).status, 200);
-  assert.equal((await request(port, 'GET', '/api/apps', { headers: auth })).status, 401);
+  assert.equal((await send('POST', '/api/logout', {})).status, 200);
+  assert.equal((await get('/api/apps')).status, 401);
 
-  // lockout after repeated failures (even correct password is refused while locked)
+  // lockout: two failures happened above, so three more make five; then even the correct password is refused
   let last;
-  for (let i = 0; i < 6; i++) {
-    last = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'wrong' } });
-  }
-  assert.equal(last.status, 429);
-  assert.ok(Number(last.headers['retry-after']) > 0);
-  const locked = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'a-long-test-password' } });
+  for (let i = 0; i < 3; i++) last = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'wrong' } });
+  assert.equal(last.status, 401);
+  const locked = await request(port, 'POST', '/api/login', { body: { username: 'mia', password: PASSWORD } });
   assert.equal(locked.status, 429);
+  assert.ok(Number(locked.headers['retry-after']) > 0);
+});
+
+test('start a stopped service and see it come online', async (t) => {
+  const appPort = await freePort();
+  const { get, send } = await boot(t, {
+    apps: [
+      {
+        id: 'echo', name: 'Echo', check: { type: 'port', port: appPort },
+        start: `node -e "require('net').createServer().listen(${appPort},'127.0.0.1');setTimeout(()=>process.exit(),15000)"`,
+      },
+      { id: 'nostart', name: 'No start', check: { type: 'port', port: await freePort() } },
+    ],
+  });
+  const list = (await get('/api/apps')).json.apps;
+  assert.deepEqual(list.map((a) => [a.id, a.status, a.canStart, a.canQuit]), [['echo', 'offline', true, false], ['nostart', 'offline', false, false]]);
+
+  assert.equal((await send('POST', '/api/apps/nostart/start', {})).status, 400);
+  assert.equal((await send('POST', '/api/apps/missing/start', {})).status, 404);
+  assert.equal((await send('POST', '/api/apps/echo/quit', { force: true })).status, 400); // no process matcher configured
+  assert.equal((await send('POST', '/api/apps/echo/start', {})).status, 202);
+
+  let status;
+  for (let i = 0; i < 40 && status !== 'online'; i++) {
+    await sleep(250);
+    status = (await get('/api/apps')).json.apps[0].status;
+  }
+  assert.equal(status, 'online');
+  assert.equal((await send('POST', '/api/apps/echo/start', {})).status, 409);
+});
+
+test('stalled service: unresponsive status, start refused, force quit works', async (t) => {
+  const { pattern, child } = sleeper(t);
+  const deadPort = await freePort();
+  const { get, send } = await boot(t, {
+    apps: [{ id: 'hung', name: 'Hung', check: { type: 'port', port: deadPort }, process: { pattern }, start: 'true', startGraceSeconds: 0 }],
+  });
+  await sleep(200);
+
+  // process is alive but its port never answers -> unresponsive, with process details
+  let app = (await get('/api/apps')).json.apps[0];
+  assert.equal(app.status, 'unresponsive');
+  assert.match(app.detail, /process is still running/);
+  assert.equal(app.canQuit, true);
+  assert.equal(app.processes[0].pid, child.pid);
+  assert.equal((await send('POST', '/api/apps/hung/start', {})).status, 409);
+
+  const quit = await send('POST', '/api/apps/hung/quit', { force: true });
+  assert.equal(quit.status, 200);
+  assert.deepEqual(quit.json.signalled.map((s) => [s.pid, s.signal]), [[child.pid, 'SIGKILL']]);
+  await new Promise((r) => (child.signalCode ? r() : child.once('exit', r)));
+
+  await sleep(1600); // let the cached snapshot expire
+  app = (await get('/api/apps')).json.apps[0];
+  assert.equal(app.status, 'offline');
+});
+
+test('a SIGSTOPped process is reported unresponsive by a process check', async (t) => {
+  const { pattern, child } = sleeper(t);
+  const { get } = await boot(t, { apps: [{ id: 'p', name: 'P', check: { type: 'process', pattern } }] });
+  await sleep(200);
+  assert.equal((await get('/api/apps')).json.apps[0].status, 'online');
+  process.kill(child.pid, 'SIGSTOP');
+  await sleep(2300); // status results are cached for 2s
+  const app = (await get('/api/apps')).json.apps[0];
+  assert.equal(app.status, 'unresponsive');
+  assert.match(app.detail, /stopped/);
+});
+
+test('process browser and quit by pid', async (t) => {
+  const { pattern, child } = sleeper(t);
+  const { get, send } = await boot(t, { apps: [{ id: 'sl', name: 'Sleeper', check: { type: 'process', pattern } }] });
+  await sleep(200);
+
+  const mine = (await get('/api/processes')).json.processes;
+  assert.ok(mine.every((p) => p.mine));
+  const p = mine.find((x) => x.pid === child.pid);
+  assert.ok(p, 'sleeper is listed');
+  assert.equal(p.killable, true);
+  assert.deepEqual(p.monitoredBy, ['sl']);
+  assert.match(p.command, /^sleep \d+$/);
+
+  const all = (await get('/api/processes?all=1')).json.processes;
+  assert.ok(all.length > mine.length);
+  const init = all.find((x) => x.pid === 1);
+  assert.equal(init.killable, false);
+  assert.match(init.protectedReason, /another user/);
+
+  // refused: protected process, reused pid, missing "started"
+  assert.equal((await send('POST', '/api/processes/1/quit', { force: true, started: init.started })).status, 409);
+  const reused = await send('POST', `/api/processes/${child.pid}/quit`, { force: true, started: 'Mon Jan 1 00:00:00 1990' });
+  assert.equal(reused.status, 409);
+  assert.match(reused.json.error, /different process/);
+  assert.equal((await send('POST', `/api/processes/${child.pid}/quit`, { force: true })).status, 400);
+  assert.equal(child.signalCode, null);
+
+  const ok = await send('POST', `/api/processes/${child.pid}/quit`, { force: true, started: p.started });
+  assert.equal(ok.status, 200);
+  await new Promise((r) => (child.signalCode ? r() : child.once('exit', r)));
+  assert.equal(child.signalCode, 'SIGKILL');
+});
+
+test('killScope limits what can be quit', async (t) => {
+  const a = sleeper(t);
+  const apps = [{ id: 'sl', name: 'Sleeper', check: { type: 'process', pattern: a.pattern } }];
+
+  const scoped = await boot(t, { server: { killScope: 'apps' }, apps });
+  await sleep(200);
+  const p = (await scoped.get('/api/processes')).json.processes.find((x) => x.pid === a.child.pid);
+  assert.equal(p.killable, false);
+  assert.equal((await scoped.send('POST', `/api/processes/${a.child.pid}/quit`, { force: true, started: p.started })).status, 403);
+  assert.equal(a.child.signalCode, null);
+
+  const off = await boot(t, { server: { killScope: 'off' }, apps });
+  assert.equal((await off.send('POST', '/api/apps/sl/quit', { force: true })).status, 403);
+  assert.equal(a.child.signalCode, null);
+
+  assert.equal((await scoped.send('POST', '/api/apps/sl/quit', { force: true })).status, 200);
+  await new Promise((r) => (a.child.signalCode ? r() : a.child.once('exit', r)));
+});
+
+test('editing services from the UI needs the password and persists', async (t) => {
+  const { get, send, file, store } = await boot(t);
+  const app = { id: 'web', name: 'Web', check: { type: 'port', port: 3000 }, start: 'echo hi', startGraceSeconds: 10 };
+
+  assert.equal((await send('PUT', '/api/config/apps/web', { app })).status, 403); // no password
+  const wrong = await send('PUT', '/api/config/apps/web', { app, password: 'nope' });
+  assert.equal(wrong.status, 403);
+  assert.match(wrong.json.error, /incorrect/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps, []);
+
+  const saved = await send('PUT', '/api/config/apps/web', { app, password: PASSWORD });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).apps.map((a) => a.id), ['web']);
+  assert.equal(store.apps.length, 1);
+  // visible immediately, no restart needed
+  assert.deepEqual((await get('/api/apps')).json.apps.map((a) => a.id), ['web']);
+  const cfg = (await get('/api/config')).json;
+  assert.equal(cfg.apps[0].start, 'echo hi');
+  assert.equal(cfg.apps[0].startGraceSeconds, 10);
+
+  // edit in place
+  const edited = await send('PUT', '/api/config/apps/web', { app: { ...app, name: 'Web 2', start: '' }, password: PASSWORD });
+  assert.equal(edited.status, 200);
+  assert.equal(store.apps[0].name, 'Web 2');
+  assert.equal(store.apps[0].start, null);
+
+  // invalid input is a 400 and leaves everything alone
+  const before = fs.readFileSync(file, 'utf8');
+  const bad = await send('PUT', '/api/config/apps/web', { app: { ...app, check: { type: 'port', port: 'x' } }, password: PASSWORD });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /port/);
+  assert.equal((await send('PUT', '/api/config/apps/web', { app: { ...app, id: 'other' }, password: PASSWORD })).status, 400);
+  assert.equal(fs.readFileSync(file, 'utf8'), before);
+
+  assert.equal((await send('DELETE', '/api/config/apps/web', { password: 'nope' })).status, 403);
+  assert.equal((await send('DELETE', '/api/config/apps/nope', { password: PASSWORD })).status, 404);
+  assert.equal((await send('DELETE', '/api/config/apps/web', { password: PASSWORD })).status, 200);
+  assert.deepEqual((await get('/api/apps')).json.apps, []);
+});
+
+test('allowConfigEdit:false makes the config read-only', async (t) => {
+  const { send, login } = await boot(t, {
+    server: { allowConfigEdit: false },
+    apps: [{ id: 'a', name: 'A', check: { type: 'port', port: 9 } }],
+  });
+  assert.equal(login.json.features.canEdit, false);
+  const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
+  assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 403);
+  assert.equal((await send('DELETE', '/api/config/apps/a', { password: PASSWORD })).status, 403);
+});
+
+test('repeated wrong passwords on config changes lock the editor out', async (t) => {
+  const { send } = await boot(t);
+  const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
+  for (let i = 0; i < 5; i++) assert.equal((await send('PUT', '/api/config/apps/b', { app, password: 'bad' })).status, 403);
+  assert.equal((await send('PUT', '/api/config/apps/b', { app, password: PASSWORD })).status, 429);
 });
