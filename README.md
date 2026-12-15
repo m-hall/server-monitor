@@ -218,7 +218,8 @@ Status shows as:
 - **offline**: the check fails and no process is running. It shows **Start** if a start command is set.
 
 Services are shown as compact cards, one to three across depending on the width of the window. Each card has its
-buttons (Start, Quit, Force quit, Edit) on it; the Processes tab has the per-process pid, CPU, memory and uptime. Start output is written to
+buttons (Start, Quit, Force quit, Details, Edit) on it. **Details** opens a window with each process's pid, state, CPU,
+memory and uptime; it updates while it's open, and the Processes tab has the same for every process. Start output is written to
 `data/logs/<id>.log`; if the command exits non-zero, the failure shows on the card.
 
 ### Adding a service

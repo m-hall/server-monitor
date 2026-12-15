@@ -18,6 +18,7 @@ const state: {
   procs: ProcessRow[];
   disks: DiskDriveStatus[];
   editingId: string | null;
+  detailsId: string | null;
   pollMs: number;
 } = {
   csrf: null,
@@ -28,6 +29,7 @@ const state: {
   procs: [],
   disks: [],
   editingId: null,
+  detailsId: null,
   pollMs: DEFAULT_POLL_MS,
 };
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -128,6 +130,7 @@ function showLogin() {
   $('login').hidden = false;
   ($<HTMLFormElement>('login-form').elements.namedItem('password') as HTMLInputElement).value = '';
   if ($<HTMLDialogElement>('editor').open) $<HTMLDialogElement>('editor').close();
+  if ($<HTMLDialogElement>('details-dialog').open) $<HTMLDialogElement>('details-dialog').close();
 }
 
 function showDashboard() {
@@ -177,6 +180,7 @@ async function refresh(): Promise<void> {
 function renderServices(): void {
   $('empty').hidden = state.apps.length > 0;
   $('apps').replaceChildren(...state.apps.map(serviceCard));
+  renderDetails();
 }
 
 function serviceCard(app: AppStatus): HTMLLIElement {
@@ -202,12 +206,51 @@ function serviceCard(app: AppStatus): HTMLLIElement {
     actions.append(button('Quit', 'small', () => quitApp(app, false)));
     actions.append(button('Force quit', 'danger small', () => quitApp(app, true)));
   }
+  actions.append(button('Details', 'small', () => openDetails(app)));
   if (state.features.canEdit) actions.append(button('Edit', 'small', () => openEditor(state.rawApps.get(app.id))));
 
   li.append(head, info);
   if (actions.childElementCount) li.append(actions);
   return li;
 }
+
+function openDetails(app: AppStatus): void {
+  state.detailsId = app.id;
+  renderDetails();
+  $<HTMLDialogElement>('details-dialog').showModal();
+}
+
+// Fills the details modal from the latest status, so it stays current while it's open.
+function renderDetails(): void {
+  const dialog = $<HTMLDialogElement>('details-dialog');
+  if (!dialog.open && !state.detailsId) return;
+  const app = state.apps.find((a) => a.id === state.detailsId);
+  if (!app) {
+    if (dialog.open) dialog.close();
+    return;
+  }
+  $('details-title').textContent = app.name;
+  const cpu = app.processes.reduce((sum, p) => sum + p.cpu, 0);
+  const rss = app.processes.reduce((sum, p) => sum + p.rssKb, 0);
+  $('details-summary').textContent = app.processes.length
+    ? `${app.status} · ${app.processes.length} process${app.processes.length === 1 ? '' : 'es'} · ${cpu.toFixed(1)}% CPU · ${formatMem(rss)} in total`
+    : `${app.status} · ${app.detail}`;
+  const box = $('details-procs');
+  box.replaceChildren();
+  if (app.processes.length === 0) {
+    box.append(el('div', 'sub', 'No running process is associated with this service.'));
+  }
+  for (const p of app.processes) {
+    const line = el('div', 'proc-line');
+    const label = el('span', 'mono', `pid ${p.pid} · ${stateLabel(p)} · ${p.cpu.toFixed(1)}% CPU · ${formatMem(p.rssKb)} · up ${formatUptime(p.etime)}`);
+    if (p.flags.length) label.classList.add('flag');
+    line.append(label);
+    box.append(line);
+  }
+}
+
+$('details-close').addEventListener('click', () => $<HTMLDialogElement>('details-dialog').close());
+$<HTMLDialogElement>('details-dialog').addEventListener('close', () => { state.detailsId = null; });
 
 async function startApp(app: AppStatus): Promise<void> {
   try {

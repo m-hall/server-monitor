@@ -92,6 +92,8 @@ button.small { padding: 4px 10px; font-size: 0.85rem; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
 .unresponsive .dot { background: var(--starting); }
 .unresponsive { border-color: var(--starting); }
+.details { display: grid; gap: 8px; }
+.proc-line { font-size: 0.85rem; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }
