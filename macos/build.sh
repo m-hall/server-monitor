@@ -44,7 +44,7 @@ SERVER="$APP/Contents/Resources/server"
 mkdir -p "$SERVER/bin"
 cp -R "$ROOT/src" "$ROOT/public" "$SERVER/"
 cp "$ROOT/package.json" "$SERVER/"
-cp "$ROOT/bin/set-password.ts" "$SERVER/bin/"
+cp "$ROOT/bin/set-password.ts" "$ROOT/bin/update-app.ts" "$SERVER/bin/"
 
 cp "$NODE" "$APP/Contents/MacOS/node"
 

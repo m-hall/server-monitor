@@ -29,6 +29,10 @@ enum Paths {
             .appendingPathComponent("Logs/Server Monitor", isDirectory: true)
     }
     static var serverLog: URL { logDir.appendingPathComponent("server.log") }
+    /// What the installer script said while it updated the app.
+    static var updateLog: URL { logDir.appendingPathComponent("update.log") }
+    /// Where an update leaves the app it replaced, until the new one has started properly and moves it to the Trash.
+    static var previousVersionDir: URL { appSupport.appendingPathComponent("Previous Version", isDirectory: true) }
 
     /// The Node binary and server code are bundled inside the app.
     static var node: URL {

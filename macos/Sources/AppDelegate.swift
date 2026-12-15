@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var availableUpdate: Update?    // set by the background check (and by manual ones); shown in the menu
     private var announceUpdateResult = false // the user asked while a check was already running
     private var updateTimer: Timer?
+    private var installer: Process?          // the update script, while it's downloading and getting ready to replace us
+    private var installingVersion: AppVersion?
+    private var checkedPreviousVersion = false
 
     // MARK: launch / quit
 
@@ -116,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if wasInSetup && !needsSetup { offerLoginItemOnce() }
         wasInSetup = needsSetup
         if certificateTrusted == nil { refreshCertificateTrust() }
+        trashPreviousVersionOnce()
     }
 
     /// Before sending you to a page with a password form, offer to make the browser trust it: browsers won't
@@ -226,7 +230,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(item("About Server Monitor", #selector(showAbout)))
         if Updates.repository != nil {
             let updates = item(checkingForUpdates ? "Checking for Updates…" : "Check for Updates…", #selector(checkForUpdates))
-            updates.isEnabled = !checkingForUpdates
+            updates.isEnabled = !checkingForUpdates && installingVersion == nil
             menu.addItem(updates)
         }
         menu.addItem(.separator())
@@ -235,7 +239,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header)
 
-        if let update = availableUpdate {
+        if let installing = installingVersion {
+            let row = NSMenuItem(title: "Installing Server Monitor \(installing)…", action: nil, keyEquivalent: "")
+            row.isEnabled = false
+            row.image = Icons.dotImage(.systemBlue)
+            menu.addItem(row)
+        } else if let update = availableUpdate {
             let available = item("Update Available: Server Monitor \(update.version)…", #selector(showAvailableUpdate))
             available.image = Icons.dotImage(.systemBlue)
             menu.addItem(available)
@@ -422,28 +431,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .failure(let error):
             alert("Couldn't check for updates", error.message)
         case .success(.upToDate):
-            alert("Server Monitor is up to date", "You have the newest version, \(Updates.currentVersion).")
+            alert("Server Monitor is up to date", "You have the newest version, \(Updates.currentVersion).", offerReleases: true)
         case .success(.noReleases):
-            alert("No releases yet", "Nothing has been published to download yet.")
+            alert("No releases yet", "Nothing has been published to download yet.", offerReleases: true)
         case .success(.available(let update)):
             offer(update)
         }
     }
 
     private func offer(_ update: Update) {
+        guard installingVersion == nil else { return }
+        let canInstall = update.canInstallAutomatically && !Paths.isDevOverride && Updates.canReplaceItself(at: Bundle.main.bundleURL)
         let alert = NSAlert()
         alert.messageText = "Server Monitor \(update.version) is available"
-        alert.informativeText = "You have \(Updates.currentVersion). Download the new version, then open it and drag it onto Applications to replace this one. "
-            + "Your settings and logins are kept."
-        alert.addButton(withTitle: "Download")
-        let hasDisk = update.downloadURL != update.releaseNotesURL
-        if hasDisk { alert.addButton(withTitle: "Release Notes") }
-        alert.addButton(withTitle: "Not Now")
+        alert.informativeText = canInstall
+            ? "You have \(Updates.currentVersion). Server Monitor can download the new version, quit, replace itself and start again; "
+                + "the dashboard is unavailable for a few moments. Your settings and logins are kept, and the old version is moved to the Trash once the new one is running."
+            : "You have \(Updates.currentVersion). Download the new version, then open it and drag it onto Applications to replace this one. "
+                + "Your settings and logins are kept."
+        var choices: [(title: String, action: () -> Void)] = []
+        if canInstall { choices.append(("Install and Restart", { [weak self] in self?.install(update) })) }
+        choices.append((canInstall ? "Download Manually" : "Download", { NSWorkspace.shared.open(update.downloadURL) }))
+        if update.diskImageURL != nil { choices.append(("Release Notes", { NSWorkspace.shared.open(update.releaseNotesURL) })) }
+        choices.append(("Not Now", {}))
+        for choice in choices { alert.addButton(withTitle: choice.title) }
         NSApp.activate(ignoringOtherApps: true)
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: NSWorkspace.shared.open(update.downloadURL)
-        case .alertSecondButtonReturn where hasDisk: NSWorkspace.shared.open(update.releaseNotesURL)
-        default: break
+        let index = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if choices.indices.contains(index) { choices[index].action() }
+    }
+
+    /// Starts bin/update-app.ts, which downloads and checks the new version while this app keeps running, then quits
+    /// this app, swaps the new one in and starts it. If it fails before it quits us, we're still here to say so.
+    private func install(_ update: Update) {
+        let script = Paths.serverDir.appendingPathComponent("bin/update-app.ts")
+        guard installer == nil, FileManager.default.fileExists(atPath: script.path),
+              let arguments = Updates.installerArguments(
+                script: script, app: Bundle.main.bundleURL.resolvingSymlinksInPath(),
+                pid: ProcessInfo.processInfo.processIdentifier, update: update, backupDirectory: Paths.previousVersionDir)
+        else {
+            alert("Couldn't start the update", "The updater isn't part of this copy of Server Monitor. Use Download Manually instead.")
+            return
+        }
+        try? FileManager.default.createDirectory(at: Paths.logDir, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: Paths.updateLog.path, contents: nil) // a fresh log for each update
+        let process = Process()
+        process.executableURL = Paths.node
+        process.arguments = arguments
+        process.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory()) // not inside the folder that's about to be replaced
+        process.standardInput = FileHandle.nullDevice
+        if let log = try? FileHandle(forWritingTo: Paths.updateLog) {
+            process.standardOutput = log
+            process.standardError = log
+        }
+        process.terminationHandler = { [weak self] finished in
+            DispatchQueue.main.async { self?.installerExited(finished, update: update) }
+        }
+        do { try process.run() } catch {
+            alert("Couldn't start the update", error.localizedDescription)
+            return
+        }
+        installer = process
+        installingVersion = update.version
+    }
+
+    /// The script only ends while we're still running if it gave up before replacing us.
+    private func installerExited(_ finished: Process, update: Update) {
+        installer = nil
+        installingVersion = nil
+        guard finished.terminationStatus != 0 else { return }
+        let log = (try? String(contentsOf: Paths.updateLog, encoding: .utf8)) ?? ""
+        let reason = Updates.installerFailure(inLog: log) ?? "The updater stopped unexpectedly. Its log is at \(Paths.updateLog.path)."
+        let alert = NSAlert()
+        alert.messageText = "Couldn't install the update"
+        alert.informativeText = reason + "\n\nServer Monitor \(Updates.currentVersion) is still running, unchanged."
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Download Manually")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(update.downloadURL) }
+    }
+
+    /// An update leaves the app it replaced in the "Previous Version" folder, in case the new one didn't work. Once
+    /// this copy is up and has answered a status check, the old one has done its job: move it to the Trash (not
+    /// delete it, so it can still be recovered from there).
+    private func trashPreviousVersionOnce() {
+        guard !checkedPreviousVersion, server.state == .running else { return }
+        checkedPreviousVersion = true
+        let folder = Paths.previousVersionDir
+        guard !Bundle.main.bundleURL.path.hasPrefix(folder.path + "/") else { return } // this IS the old one, started by hand
+        DispatchQueue.global(qos: .utility).async {
+            let fm = FileManager.default
+            guard let backups = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil), !backups.isEmpty else { return }
+            for backup in backups { try? fm.trashItem(at: backup, resultingItemURL: nil) }
+            // tidy up the folder, but never delete a backup that couldn't be trashed
+            if (try? fm.contentsOfDirectory(atPath: folder.path))?.isEmpty == true { try? fm.removeItem(at: folder) }
         }
     }
 
@@ -469,11 +549,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func quit() { NSApp.terminate(nil) }
 
-    private func alert(_ title: String, _ text: String) {
+    /// With `offerReleases`, a "View Releases" button opens the repository's list of releases.
+    private func alert(_ title: String, _ text: String, offerReleases: Bool = false) {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
+        let releases = offerReleases ? Updates.repository.map(Updates.releasesURL(repository:)) : nil
+        if releases != nil {
+            alert.addButton(withTitle: "OK")
+            alert.addButton(withTitle: "View Releases")
+        }
         NSApp.activate(ignoringOtherApps: true)
-        alert.runModal()
+        if alert.runModal() == .alertSecondButtonReturn, let releases { NSWorkspace.shared.open(releases) }
     }
 }

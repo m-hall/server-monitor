@@ -122,10 +122,14 @@ let dmgAsset = #"[{"name":"Server-Monitor-1.1.0-arm64.dmg.sha256","browser_downl
 if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: dmgAsset), current: "1.0.0") {
     check(update.version == v("1.1.0"), "a newer release is reported")
     check(update.downloadURL.lastPathComponent == "Server-Monitor-1.1.0-arm64.dmg", "the download is the .dmg, not its checksum")
+    check(update.diskImageURL?.lastPathComponent == "Server-Monitor-1.1.0-arm64.dmg", "the disk image is the .dmg")
+    check(update.checksumURL?.lastPathComponent == "a.sha256", "the checksum is the .sha256 beside the image")
+    check(update.canInstallAutomatically, "an image with its checksum can be installed automatically")
     check(update.releaseNotesURL.absoluteString == "https://github.com/o/r/releases/tag/v1.1.0", "release notes link is the release page")
 } else { check(false, "a newer release is reported") }
 if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "1.0.0") {
     check(update.downloadURL == update.releaseNotesURL, "no .dmg attached: download falls back to the release page")
+    check(!update.canInstallAutomatically && update.diskImageURL == nil, "no .dmg attached: nothing to install automatically")
 } else { check(false, "release without assets still counts as an update") }
 // pre-releases and drafts are never offered, even if GitHub were to return one as the latest
 let preJSON = Data(#"{"tag_name":"v1.2.0-pre-release","html_url":"https://github.com/o/r/releases/tag/v1.2.0-pre-release","prerelease":true,"assets":[]}"#.utf8)
@@ -157,6 +161,31 @@ check(Updates.trustedURL("https://github.com.evil.example/o") == nil && Updates.
 check(Updates.trustedURL("https://objects.github.com/x") != nil && Updates.trustedURL("https://github.com/o/r") != nil, "github.com and its subdomains are accepted")
 check(UpdateCheck.upToDate.update == nil && UpdateCheck.noReleases.update == nil, "only an available check carries an update")
 if case .success(let found) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0"), current: "1.0.0") { check(found.update?.version == v("1.1.0"), "an available check carries its update") } else { check(false, "an available check carries its update") }
+let imageOnly = #"[{"name":"Server-Monitor-1.1.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v1.1.0/Server-Monitor-1.1.0-arm64.dmg"}]"#
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: imageOnly), current: "1.0.0") {
+    check(update.diskImageURL != nil && update.checksumURL == nil && !update.canInstallAutomatically, "an image with no checksum is only offered for download")
+} else { check(false, "an image with no checksum is only offered for download") }
+let otherChecksum = #"[{"name":"Server-Monitor-1.1.0-arm64.dmg","browser_download_url":"https://github.com/o/r/releases/download/v1.1.0/Server-Monitor-1.1.0-arm64.dmg"},{"name":"Other.dmg.sha256","browser_download_url":"https://github.com/o/r/releases/download/v1.1.0/Other.dmg.sha256"}]"#
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: otherChecksum), current: "1.0.0") {
+    check(update.checksumURL == nil, "a checksum for some other file isn't used")
+} else { check(false, "a checksum for some other file isn't used") }
+if case .success(.available(let update)) = Updates.interpret(status: 200, data: releaseJSON(tag: "v1.1.0", assets: dmgAsset), current: "1.0.0") {
+    let args = Updates.installerArguments(script: URL(fileURLWithPath: "/A/B.app/Contents/Resources/server/bin/update-app.ts"), app: URL(fileURLWithPath: "/Applications/Server Monitor.app"),
+                                          pid: 42, update: update, backupDirectory: URL(fileURLWithPath: "/S/Previous Version"))
+    check(args == ["/A/B.app/Contents/Resources/server/bin/update-app.ts", "--app", "/Applications/Server Monitor.app", "--pid", "42", "--version", "1.1.0",
+                   "--dmg-url", "https://github.com/o/r/releases/download/v1.1.0/Server-Monitor-1.1.0-arm64.dmg",
+                   "--sha256-url", "https://github.com/o/r/releases/download/v1.1.0/a.sha256", "--backup-dir", "/S/Previous Version"], "the installer is given the app, its process, the release files and the backup folder")
+} else { check(false, "the installer is given its arguments") }
+check(Updates.installerFailure(inLog: "2026-01-01T00:00:00Z Downloading\nerror: The download failed (HTTP 500).\n") == "The download failed (HTTP 500).", "the installer's reason is its last error line")
+check(Updates.installerFailure(inLog: "2026-01-01T00:00:00Z Downloading\n") == nil, "no error line, no reason")
+check(Updates.releasesURL(repository: "o/r").absoluteString == "https://github.com/o/r/releases", "View Releases opens the releases page")
+check(!Updates.canReplaceItself(at: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/ABC/d/Server Monitor.app")), "a quarantine-translocated copy can't replace itself")
+check(!Updates.canReplaceItself(at: URL(fileURLWithPath: "/usr/bin/ServerMonitor")), "something that isn't an .app can't replace itself")
+let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("sm-swift-\(UUID().uuidString)")
+try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+check(Updates.canReplaceItself(at: scratch.appendingPathComponent("Server Monitor.app")), "an app in a writable folder can replace itself")
+try? FileManager.default.removeItem(at: scratch)
+check(!Updates.canReplaceItself(at: URL(fileURLWithPath: "/System/Applications/Server Monitor.app")), "an app in a folder we can't write to can't replace itself")
 check(Updates.automaticCheckInterval == 24 * 60 * 60, "background checks repeat daily")
 check(Updates.latestReleaseURL(repository: "o/r").absoluteString == "https://api.github.com/repos/o/r/releases/latest", "the latest-release endpoint")
 

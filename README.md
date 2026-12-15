@@ -51,11 +51,25 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
   **Show Server Log** are there too.
 - **Check for Updates…** asks GitHub for the latest release (drafts and pre-releases, tagged `-pre-release`, are skipped) and
   compares its tag, `v<version>`, with the version you're running. A pre-release build you're running is offered the
-  stable release of the same version. If there's a newer one you can download its DMG or read the
-  release notes; it doesn't install anything itself. The app also looks quietly when it starts and then every 24
-  hours while it stays open: a newer release only adds an **Update Available** item to the top of the menu (no pop-ups,
-  and failures are ignored). **About Server Monitor** shows the version and has a button for the same check. The
-  repository comes from `ServerMonitorReleaseRepository` in `macos/Info.plist` (remove the key to turn all of this off).
+  stable release of the same version. If you're up to date (or nothing has been released yet) the message has a **View
+  Releases** button that opens the repository's releases page. The app also looks quietly when it starts and then every
+  24 hours while it stays open: a newer release only adds an **Update Available** item to the top of the menu (no
+  pop-ups, and failures are ignored). **About Server Monitor** shows the version and has a button for the same check.
+  The repository comes from `ServerMonitorReleaseRepository` in `macos/Info.plist` (remove the key to turn all of this
+  off).
+- **Updating.** When there's a newer release you're offered **Install and Restart**, **Download Manually** (the DMG, to
+  open and drag onto Applications yourself), **Release Notes** and **Not Now**. Installing is done by a separate script,
+  `bin/update-app.ts`, which the app starts with its bundled Node. While the app keeps running, the script downloads the
+  release's DMG, checks it against the `.sha256` published beside it, and checks the app inside (same bundle id, the
+  version the release says, a valid signature, and the same Developer ID team as the installed app), then copies it
+  next to the installed one. Only then does it quit the app (stopping the server), move the old app to
+  `~/Library/Application Support/Server Monitor/Previous Version/`, put the new one in its place and start it. If
+  anything fails before the app is quit, it carries on running and tells you why; if replacing it fails, the old one
+  is put back and started again. Once the new version has started and answered its first status check, it moves the old
+  one to the Trash (so it's still recoverable from there). If the new version never gets that far, the old one stays in
+  `Previous Version` for you to put back. What the script did is in `~/Library/Logs/Server Monitor/update.log`. The
+  option is only offered when the app is somewhere it can replace itself (a normal install in `/Applications`, not
+  running from the disk image or from a quarantined download), and the release has both its DMG and checksum.
 - If the server crashes the app restarts it (backing off to every 30s if it keeps failing). If the port is already
   taken, the icon goes red and it keeps retrying until the port is free. Quitting the app stops the server; programs
   *you started* from the dashboard keep running.
@@ -379,7 +393,7 @@ services are set up.
 ## Tests
 
 ```sh
-npm test            # server, API, UI-independent logic, control socket
+npm test            # server, API, UI-independent logic, control socket, the updater (it builds real disk images)
 npm run typecheck   # TypeScript, for the server and for the dashboard's scripts (needs `npm install` once)
 npm run test:macos  # Swift logic (status summary, setup URLs and token, certificate trust checks)
 ```

@@ -66,8 +66,15 @@ struct Release: Decodable, Equatable {
 struct Update: Equatable {
     let version: AppVersion
     let releaseNotesURL: URL
+    /// The release's disk image, if it has one.
+    let diskImageURL: URL?
+    /// The SHA-256 published beside the disk image, which is what makes installing it automatically safe.
+    let checksumURL: URL?
+
     /// The disk image if the release has one, otherwise the release page.
-    let downloadURL: URL
+    var downloadURL: URL { diskImageURL ?? releaseNotesURL }
+    /// Whether the app can fetch and install this itself (it needs the image and its checksum).
+    var canInstallAutomatically: Bool { diskImageURL != nil && checksumURL != nil }
 }
 
 enum UpdateCheck: Equatable {
@@ -108,6 +115,31 @@ enum Updates {
         URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     }
 
+    /// The page listing every release, for "View Releases".
+    static func releasesURL(repository: String) -> URL {
+        URL(string: "https://github.com/\(repository)/releases")!
+    }
+
+    /// Whether this copy of the app can replace itself where it is: a real .app (not one running from a disk image or
+    /// from macOS's quarantine copy) in a folder this user can write to.
+    static func canReplaceItself(at bundleURL: URL, fileManager: FileManager = .default) -> Bool {
+        let path = bundleURL.resolvingSymlinksInPath().path
+        guard bundleURL.pathExtension == "app", !path.contains("/AppTranslocation/") else { return false }
+        return fileManager.isWritableFile(atPath: bundleURL.deletingLastPathComponent().path)
+    }
+
+    /// The arguments for bin/update-app.ts, which does the download and the swap once this app is out of the way.
+    static func installerArguments(script: URL, app: URL, pid: Int32, update: Update, backupDirectory: URL) -> [String]? {
+        guard let image = update.diskImageURL, let checksum = update.checksumURL else { return nil }
+        return [script.path, "--app", app.path, "--pid", String(pid), "--version", update.version.description,
+                "--dmg-url", image.absoluteString, "--sha256-url", checksum.absoluteString, "--backup-dir", backupDirectory.path]
+    }
+
+    /// The reason the installer gave for failing: the last "error: ..." line of its log.
+    static func installerFailure(inLog log: String) -> String? {
+        log.split(whereSeparator: \.isNewline).last { $0.hasPrefix("error: ") }.map { String($0.dropFirst("error: ".count)) }
+    }
+
     /// Only ever open links that point at GitHub over https, whatever the response says.
     static func trustedURL(_ text: String) -> URL? {
         guard let url = URL(string: text), url.scheme == "https", let host = url.host?.lowercased(),
@@ -146,8 +178,12 @@ enum Updates {
         guard let notes = trustedURL(release.htmlURL) else {
             return .failure(UpdateError(message: "The release didn't have a usable link."))
         }
-        let disk = release.assets.first { $0.name.hasSuffix(".dmg") }.flatMap { trustedURL($0.browserDownloadURL) }
-        return .success(.available(Update(version: latest, releaseNotesURL: notes, downloadURL: disk ?? notes)))
+        let image = release.assets.first { $0.name.hasSuffix(".dmg") }
+        let imageURL = image.flatMap { trustedURL($0.browserDownloadURL) }
+        // the release workflow attaches "<image name>.sha256" next to the image
+        let checksumURL = image.flatMap { image in release.assets.first { $0.name == image.name + ".sha256" } }
+            .flatMap { trustedURL($0.browserDownloadURL) }
+        return .success(.available(Update(version: latest, releaseNotesURL: notes, diskImageURL: imageURL, checksumURL: checksumURL)))
     }
 
     /// Asks GitHub for the latest published release (drafts and pre-releases aren't included). Calls back on a background queue.
