@@ -68,6 +68,73 @@ function button(label: string, className: string, onClick: () => void): HTMLButt
   return b;
 }
 
+// ---------- icon buttons and tooltips ----------
+
+const ICONS: Record<string, string[]> = {
+  start: ['M8 5v14l11-7z'],
+  quit: ['M12 3v9', 'M6.3 6.3a8 8 0 1 0 11.4 0'],
+  forceQuit: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M9 9l6 6', 'M15 9l-6 6'],
+  details: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 11v5', 'M12 8h.01'],
+  edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+};
+
+function icon(name: string): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICONS[name]) {
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  return svg;
+}
+
+// A button that shows only an icon; its name is the tooltip and the accessible label.
+function iconButton(name: string, label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const b = button('', `icon small ${className}`.trim(), onClick);
+  b.append(icon(name));
+  b.dataset.tip = label;
+  b.setAttribute('aria-label', label);
+  return b;
+}
+
+// One tooltip for the whole page: below the element unless there isn't room, then above it.
+const tip = el('div', 'tooltip');
+tip.setAttribute('role', 'tooltip');
+tip.hidden = true;
+document.body.append(tip);
+let tipTarget: HTMLElement | null = null;
+
+function showTip(target: HTMLElement): void {
+  tipTarget = target;
+  tip.textContent = target.dataset.tip || '';
+  tip.hidden = false;
+  const r = target.getBoundingClientRect();
+  const t = tip.getBoundingClientRect();
+  const gap = 6;
+  const margin = 8;
+  let top = r.bottom + gap;
+  if (top + t.height > window.innerHeight - margin) top = r.top - gap - t.height;
+  const left = Math.min(Math.max(r.left + r.width / 2 - t.width / 2, margin), window.innerWidth - t.width - margin);
+  tip.style.top = `${Math.max(top, margin)}px`;
+  tip.style.left = `${left}px`;
+}
+
+function hideTip(): void {
+  tipTarget = null;
+  tip.hidden = true;
+}
+
+const tipOwner = (e: Event): HTMLElement | null => (e.target instanceof Element ? e.target.closest<HTMLElement>('[data-tip]') : null);
+document.addEventListener('mouseover', (e) => { const t = tipOwner(e); if (t) showTip(t); });
+document.addEventListener('mouseout', (e) => { if (tipOwner(e)) hideTip(); });
+document.addEventListener('focusin', (e) => { const t = tipOwner(e); if (t && t.matches(':focus-visible')) showTip(t); });
+document.addEventListener('focusout', () => hideTip());
+document.addEventListener('pointerdown', () => hideTip());
+document.addEventListener('scroll', () => hideTip(), true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideTip(); });
+
 function banner(message?: string): void {
   $('banner').textContent = message || '';
   $('banner').hidden = !message;
@@ -180,6 +247,7 @@ async function refresh(): Promise<void> {
 function renderServices(): void {
   $('empty').hidden = state.apps.length > 0;
   $('apps').replaceChildren(...state.apps.map(serviceCard));
+  if (tipTarget && !tipTarget.isConnected) hideTip(); // the button it described was just replaced
   renderDetails();
 }
 
@@ -201,13 +269,13 @@ function serviceCard(app: AppStatus): HTMLLIElement {
 
   const actions = el('div', 'actions-row');
   const quitAllowed = state.features.killScope !== 'off';
-  if (app.status === 'offline' && app.canStart) actions.append(button('Start', 'primary small', () => startApp(app)));
+  if (app.status === 'offline' && app.canStart) actions.append(iconButton('start', 'Start', 'primary', () => startApp(app)));
   if (app.status !== 'offline' && app.canQuit && quitAllowed) {
-    actions.append(button('Quit', 'small', () => quitApp(app, false)));
-    actions.append(button('Force quit', 'danger small', () => quitApp(app, true)));
+    actions.append(iconButton('quit', 'Quit', '', () => quitApp(app, false)));
+    actions.append(iconButton('forceQuit', 'Force quit', 'danger', () => quitApp(app, true)));
   }
-  actions.append(button('Details', 'small', () => openDetails(app)));
-  if (state.features.canEdit) actions.append(button('Edit', 'small', () => openEditor(state.rawApps.get(app.id))));
+  actions.append(iconButton('details', 'Details', '', () => openDetails(app)));
+  if (state.features.canEdit) actions.append(iconButton('edit', 'Edit', '', () => openEditor(state.rawApps.get(app.id))));
 
   li.append(head, info);
   if (actions.childElementCount) li.append(actions);
