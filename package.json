@@ -1,6 +1,6 @@
 {
   "name": "server-monitor",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "HTTPS dashboard that monitors apps on this Mac and lets you start them remotely.",
   "private": true,
   "main": "src/server.ts",
