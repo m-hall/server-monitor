@@ -164,6 +164,10 @@ Servers are HTTPS only, on port 8443 unless the address says otherwise. To reach
 Tailscale (see "Remote access and HTTPS"). The first time the app talks to a Mac on your network, iOS asks to allow Local
 Network access.
 
+The app turns off iOS's App Transport Security (`NSAllowsArbitraryLoads` in `ios/Info.plist`). ATS refuses a self-signed
+certificate on a domain name (an IP address or a `.local` name is exempt) however the app answers, and the app can't
+list the names you will type. It still speaks only HTTPS, and the pinning above is what decides whether to trust a server.
+
 **Building it.** Open `ios/ServerMonitor.xcodeproj` in Xcode (16 or later), pick your team under Signing & Capabilities
 (the bundle identifier is `local.ServerMonitor.ios`; change it if Xcode says it's taken), and run it on a simulator or
 your device. It needs iOS 17. The sources are plain SwiftUI with no packages. `ServerMonitor/Core` is everything that

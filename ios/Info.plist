@@ -5,6 +5,15 @@
   <!-- Xcode adds the rest (name, version, launch screen, orientations) from the build settings. -->
   <key>NSLocalNetworkUsageDescription</key>
   <string>Server Monitor connects to the Macs on your network that run the Server Monitor dashboard.</string>
+  <!-- A server is reached by whatever name the person types, so no list of domains could be written here. ATS refuses a
+       self-signed certificate on a domain name (not on an IP address or a .local name) however the app answers the
+       challenge, so the pinning in Trust.swift is the check instead. The app only ever speaks HTTPS: addresses with
+       http:// are refused when they are typed. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoads</key>
+    <true/>
+  </dict>
   <!-- Only the HTTPS iOS itself provides, which is exempt from export compliance. -->
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
