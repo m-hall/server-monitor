@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DiskTable, DiskListError, buildDrives } from '../src/disks.ts';
-import type { ApfsList, DiskInfo, DiskList, DiskReader, Space } from '../src/disks.ts';
+import type { ApfsList, DiskInfo, DiskList, DiskReader, RaidList, Space } from '../src/disks.ts';
 
 // An internal drive holding one APFS container (with a sealed system volume, which diskutil lists twice, and an
 // unmounted Recovery volume), an external USB drive with a mounted and an unmounted partition, a disk without a
@@ -213,4 +213,58 @@ test('disks: a Fusion drive (two partitions, one container) lists its volumes on
   };
   const [drive] = buildDrives(fusion, { Containers: [] }, new Map());
   assert.deepEqual(drive.volumes.map((v) => v.id), ['disk1s1']);
+});
+
+// Two external disks mirrored by Apple RAID: the set is a virtual disk with the mounted volume, and the members are
+// listed as unmounted Apple_RAID partitions.
+const raidList: DiskList = {
+  AllDisksAndPartitions: [
+    { DeviceIdentifier: 'disk2', Size: 4_000_000_000_000, Partitions: [{ DeviceIdentifier: 'disk2s1', Content: 'EFI', Size: 209_715_200 }, { DeviceIdentifier: 'disk2s2', Content: 'Apple_RAID', Size: 3_999_000_000_000 }] },
+    { DeviceIdentifier: 'disk3', Size: 4_000_000_000_000, Partitions: [{ DeviceIdentifier: 'disk3s1', Content: 'EFI', Size: 209_715_200 }, { DeviceIdentifier: 'disk3s2', Content: 'Apple_RAID', Size: 3_999_000_000_000 }] },
+    { DeviceIdentifier: 'disk5', Size: 3_999_000_000_000, Partitions: [{ DeviceIdentifier: 'disk5s1', Content: 'Apple_HFS', Size: 3_999_000_000_000, VolumeName: 'Vault', MountPoint: '/Volumes/Vault' }] },
+  ],
+};
+const raidInfos: Record<string, DiskInfo> = {
+  disk2: { MediaName: 'WD Red', Internal: false, SolidState: false, BusProtocol: 'USB' },
+  disk3: { MediaName: 'WD Red', Internal: false, SolidState: false, BusProtocol: 'USB' },
+  disk5: { MediaName: 'AppleRAID Mirror Media', BusProtocol: 'Disk Image', VirtualOrPhysical: 'Virtual', RAIDMaster: true },
+};
+const raidSet: RaidList = {
+  AppleRAIDSets: [{
+    DeviceNode: '/dev/disk5', Name: 'Vault', Level: 'Mirror', Status: 'Degraded',
+    Members: [{ DevicePath: '/dev/disk2s2' }, { DevicePath: '/dev/disk3s2' }],
+  }],
+};
+const raidReader = (raid: RaidList | null = raidSet) => reader({
+  list: async () => raidList,
+  info: async (id) => raidInfos[id] ?? {},
+  raid: async () => { if (!raid) throw new DiskListError('no appleRAID'); return raid; },
+  space: async (mountPoint) => (mountPoint === '/Volumes/Vault' ? { totalBytes: 3_990_000_000_000, freeBytes: 3_000_000_000_000 } : null),
+});
+
+test('disks: a RAID set is one drive, with its mounted volume, and its member disks are not listed', async () => {
+  const drives = await new DiskTable({ reader: raidReader() }).drives();
+  assert.deepEqual(drives.map((d) => d.id), ['disk5']);
+  const [set] = drives;
+  assert.equal(set.name, 'Vault');
+  assert.equal(set.internal, false);
+  assert.equal(set.solidState, false);
+  assert.equal(set.protocol, 'USB');
+  assert.deepEqual(set.raid, { level: 'Mirror', status: 'Degraded', members: 2 });
+  assert.equal(set.volumes.length, 1);
+  assert.equal(set.volumes[0].mounted, true);
+  assert.equal(set.volumes[0].usedBytes, 990_000_000_000);
+});
+
+test('disks: a RAID set is found from its own disk when appleRAID cannot be read, and its members are still hidden', async () => {
+  const drives = await new DiskTable({ reader: raidReader(null) }).drives();
+  assert.deepEqual(drives.map((d) => d.id), ['disk5']);
+  assert.equal(drives[0].volumes[0].mounted, true);
+  assert.deepEqual(drives[0].raid, { level: null, status: null, members: 0 });
+});
+
+test('disks: refreshing a RAID set reads the set, and a member disk is no drive of its own', async () => {
+  const table = new DiskTable({ reader: raidReader() });
+  assert.equal((await table.refresh('disk5'))?.raid?.members, 2);
+  assert.equal(await table.refresh('disk2'), null);
 });

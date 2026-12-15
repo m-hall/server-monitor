@@ -439,6 +439,13 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const title = el('div', 'name', drive.name);
   const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];
   for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
+  if (drive.raid) {
+    const { level, status, members } = drive.raid;
+    const badge = el('span', 'badge', ['RAID', level?.toLowerCase()].filter(Boolean).join(' '));
+    badge.title = `A RAID set made of ${members} disk${members === 1 ? '' : 's'}, shown as one drive`;
+    title.append(' ', badge);
+    if (status && status !== 'Online') title.append(' ', el('span', 'badge', status));
+  }
   if (drive.tracked) {
     const badge = el('span', 'badge', 'menu bar');
     badge.title = 'Tracked: listed in the menu bar menu, and counted in the colour of its icon';

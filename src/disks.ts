@@ -38,12 +38,26 @@ export interface ApfsList {
   }[];
 }
 
+// `diskutil appleRAID list`: each software RAID set is a virtual disk of its own, built from a partition on each of
+// its member disks. The members are left as they are, so macOS lists them as unmounted "Apple_RAID" partitions.
+export interface RaidList {
+  AppleRAIDSets?: {
+    DeviceNode?: string; // "/dev/disk5"
+    DeviceIdentifier?: string;
+    Name?: string;
+    Level?: string; // "Mirror", "Stripe", "Concatenated"
+    Status?: string; // "Online", "Degraded", "Rebuilding" ...
+    Members?: { DevicePath?: string; DeviceNode?: string; DeviceIdentifier?: string }[];
+  }[];
+}
+
 export interface DiskInfo {
   MediaName?: string;
   Internal?: boolean;
   SolidState?: boolean;
   BusProtocol?: string;
   VirtualOrPhysical?: string;
+  RAIDMaster?: boolean; // this is the virtual disk of a RAID set
 }
 
 export interface Space {
@@ -55,6 +69,7 @@ export interface Space {
 export interface DiskReader {
   list(): Promise<DiskList>;
   apfs(): Promise<ApfsList>;
+  raid?(): Promise<RaidList>;
   info(id: string): Promise<DiskInfo>;
   space(mountPoint: string): Promise<Space | null>;
 }
@@ -101,6 +116,7 @@ async function diskutil<T>(args: string[]): Promise<T> {
 const macDisks: DiskReader = {
   list: () => diskutil<DiskList>(['list', '-plist']),
   apfs: () => diskutil<ApfsList>(['apfs', 'list', '-plist']),
+  raid: () => diskutil<RaidList>(['appleRAID', 'list', '-plist']),
   info: (id) => diskutil<DiskInfo>(['info', '-plist', id]),
   // statfs on a volume that has stopped answering can hang, which would hang the whole tab.
   async space(mountPoint) {
@@ -124,9 +140,40 @@ const idNumber = (id: string) => Number(/\d+/.exec(id)?.[0] ?? 0);
 // Internal drives first, then in the order macOS numbers them.
 const byPosition = (a: DiskDrive, b: DiskDrive) => Number(b.internal) - Number(a.internal) || idNumber(a.id) - idNumber(b.id);
 
+// "/dev/disk2s2" -> "disk2s2"
+const bsdName = (path: string) => path.replace(/^\/dev\//, '');
+const wholeDisk = (id: string) => /^disk\d+/.exec(id)?.[0] ?? id;
+const isRaidMember = (p: Partition) => (p.Content ?? '').startsWith('Apple_RAID');
+
+interface RaidSetFacts {
+  id: string; // the set's virtual disk
+  name: string | null;
+  level: string | null;
+  status: string | null;
+  members: Set<string>; // the partitions it is built from
+}
+
+// The RAID sets, by the identifier of their virtual disk. A set is known from `diskutil appleRAID list`, and, for one
+// that list leaves out, from its disk saying so.
+function raidSets(list: DiskList, raid: RaidList, infos: Map<string, DiskInfo>): Map<string, RaidSetFacts> {
+  const sets = new Map<string, RaidSetFacts>();
+  for (const set of raid.AppleRAIDSets ?? []) {
+    const id = bsdName(set.DeviceIdentifier ?? set.DeviceNode ?? '');
+    if (!id) continue;
+    const members = new Set((set.Members ?? []).map((m) => bsdName(m.DeviceIdentifier ?? m.DevicePath ?? m.DeviceNode ?? '')).filter(Boolean));
+    sets.set(id, { id, name: set.Name?.trim() || null, level: set.Level ?? null, status: set.Status ?? null, members });
+  }
+  for (const disk of list.AllDisksAndPartitions ?? []) {
+    if (!sets.has(disk.DeviceIdentifier) && infos.get(disk.DeviceIdentifier)?.RAIDMaster) {
+      sets.set(disk.DeviceIdentifier, { id: disk.DeviceIdentifier, name: null, level: null, status: null, members: new Set() });
+    }
+  }
+  return sets;
+}
+
 // Turns what diskutil said into the drives we show: only real hardware (not mounted disk images such as the Xcode
-// simulators), each with its volumes. Sizes of mounted volumes are filled in afterwards, by fillSpace().
-function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo>, checkedAt = Date.now()): DiskDrive[] {
+// simulators), each with its volumes. The disks of a RAID set are shown as the one drive that the set is. Sizes of mounted volumes are filled in afterwards, by fillSpace().
+function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo>, checkedAt = Date.now(), raid: RaidList = {}): DiskDrive[] {
   const all = list.AllDisksAndPartitions ?? [];
   const containers = new Map<string, ListedDisk>(); // physical partition -> the APFS container stored on it
   for (const disk of all) for (const store of disk.APFSPhysicalStores ?? []) containers.set(store.DeviceIdentifier, disk);
@@ -169,32 +216,63 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
     system: SYSTEM_PARTITIONS.has(p.Content ?? ''),
   });
 
+  const sets = raidSets(list, raid, infos);
+  const memberParts = new Set<string>([...sets.values()].flatMap((set) => [...set.members]));
+  for (const disk of all) for (const part of disk.Partitions ?? []) if (isRaidMember(part)) memberParts.add(part.DeviceIdentifier);
+  const isMember = (p: Partition) => memberParts.has(p.DeviceIdentifier);
+  // a disk whose only contents are RAID members (and the EFI partition beside them) is shown as part of its set
+  const memberDisks = new Set(all.filter((d) => !d.APFSPhysicalStores && (d.Partitions ?? []).some(isMember)
+    && (d.Partitions ?? []).every((p) => isMember(p) || SYSTEM_PARTITIONS.has(p.Content ?? ''))).map((d) => d.DeviceIdentifier));
+  const memberDisksOf = (set: RaidSetFacts) => [...new Set([...set.members].map(wholeDisk))].filter((id) => infos.has(id) || all.some((d) => d.DeviceIdentifier === id));
+
   const drives: DiskDrive[] = [];
   for (const disk of all) {
     if (disk.APFSPhysicalStores) continue; // an APFS container: shown under the disk it lives on
+    if (memberDisks.has(disk.DeviceIdentifier)) continue; // shown as the RAID set it belongs to
     const info = infos.get(disk.DeviceIdentifier) ?? {};
-    if (info.BusProtocol === 'Disk Image' || info.VirtualOrPhysical === 'Virtual') continue;
+    const set = sets.get(disk.DeviceIdentifier);
+    if (!set && (info.BusProtocol === 'Disk Image' || info.VirtualOrPhysical === 'Virtual')) continue;
 
     const volumes: DiskVolume[] = [];
     const seen = new Set<ListedDisk>();
     for (const part of disk.Partitions ?? []) {
+      if (isMember(part)) continue; // a RAID member that shares its disk with other volumes: the set stands for it
       const container = containers.get(part.DeviceIdentifier);
       if (!container) volumes.push(plainVolume(part));
       else if (!seen.has(container)) volumes.push(...apfsVolumes(container)); // a Fusion drive has two partitions, one container
       if (container) seen.add(container);
     }
+    // an APFS container made straight on a disk with no partition map (as on a RAID set)
+    const whole = containers.get(disk.DeviceIdentifier);
+    if (whole && !seen.has(whole)) volumes.push(...apfsVolumes(whole));
     // a disk formatted without a partition map is a volume all by itself
-    if (!disk.Partitions?.length && (disk.VolumeName || disk.MountPoint)) volumes.push(plainVolume(disk));
+    else if (!disk.Partitions?.length && (disk.VolumeName || disk.MountPoint)) volumes.push(plainVolume(disk));
 
-    const name = info.MediaName?.trim() || disk.DeviceIdentifier;
     const size = disk.Size ?? 0;
+    let name = info.MediaName?.trim() || disk.DeviceIdentifier;
+    let [internal, solidState, protocol] = [info.Internal ?? false, info.SolidState ?? null, info.BusProtocol ?? ''];
+    let raidInfo: DiskDrive['raid'] = null;
+    if (set) {
+      // the set's own disk knows little: what it is made of says where it lives, and how fast
+      const members = memberDisksOf(set).map((id) => infos.get(id)).filter((i): i is DiskInfo => i !== undefined);
+      name = set.name || disk.VolumeName?.trim() || volumes.find((v) => !v.system)?.name || name;
+      if (members.length > 0) {
+        internal = members.every((m) => m.Internal);
+        solidState = members.every((m) => m.SolidState === true) ? true : members.some((m) => m.SolidState === false) ? false : null;
+        protocol = [...new Set(members.map((m) => m.BusProtocol).filter(Boolean))].join(', ');
+      } else {
+        protocol = '';
+      }
+      raidInfo = { level: set.level, status: set.status, members: set.members.size || memberDisksOf(set).length };
+    }
     drives.push({
       id: disk.DeviceIdentifier,
       name,
       sizeBytes: size,
-      internal: info.Internal ?? false,
-      solidState: info.SolidState ?? null,
-      protocol: info.BusProtocol ?? '',
+      internal,
+      solidState,
+      protocol,
+      raid: raidInfo,
       key: `${name} · ${size}`,
       usedBytes: null, // worked out by fillSpace(), once the volumes have been asked
       usedUnknown: 0,
@@ -275,15 +353,25 @@ class DiskTable {
 
   // All the drives, or just the one called `only`.
   async read(only?: string): Promise<DiskDrive[]> {
-    const [list, apfs] = await Promise.all([this.reader.list(), this.reader.apfs()]);
-    const ids = (list.AllDisksAndPartitions ?? []).filter((d) => !d.APFSPhysicalStores && (only === undefined || d.DeviceIdentifier === only)).map((d) => d.DeviceIdentifier);
+    // a machine with no RAID sets (or without the tool) simply has none
+    const [list, apfs, raid] = await Promise.all([this.reader.list(), this.reader.apfs(), this.reader.raid?.().catch((): RaidList => ({})) ?? ({} as RaidList)]);
+    // the disks to describe: all of them, or the one asked for and, if that is a RAID set, the disks it is made of
+    const wanted = new Set<string>();
+    if (only !== undefined) {
+      wanted.add(only);
+      for (const set of raid.AppleRAIDSets ?? []) {
+        if (bsdName(set.DeviceIdentifier ?? set.DeviceNode ?? '') !== only) continue;
+        for (const m of set.Members ?? []) wanted.add(wholeDisk(bsdName(m.DeviceIdentifier ?? m.DevicePath ?? m.DeviceNode ?? '')));
+      }
+    }
+    const ids = (list.AllDisksAndPartitions ?? []).filter((d) => !d.APFSPhysicalStores && (only === undefined || wanted.has(d.DeviceIdentifier))).map((d) => d.DeviceIdentifier);
     const infos = new Map<string, DiskInfo>();
     await Promise.all(ids.map(async (id) => {
       try {
         infos.set(id, await this.reader.info(id));
       } catch { /* a disk we can't describe is still listed, under its identifier */ }
     }));
-    const drives = buildDrives(list, apfs, infos).filter((d) => only === undefined || d.id === only);
+    const drives = buildDrives(list, apfs, infos, Date.now(), raid).filter((d) => only === undefined || d.id === only);
     await fillSpace(drives, this.reader);
     return drives;
   }

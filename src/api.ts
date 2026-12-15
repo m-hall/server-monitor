@@ -110,6 +110,7 @@ export interface DiskDrive {
   internal: boolean;
   solidState: boolean | null;
   protocol: string; // "USB", "Apple Fabric" ...
+  raid: { level: string | null; status: string | null; members: number } | null; // set when this is a RAID set: one drive, however many disks it is made of
   key: string; // what the drive's limits are filed under: macOS names no drive, so this is its model and size
   usedBytes: number | null; // what all its volumes hold (null when no volume says)
   usedUnknown: number; // how many volumes could not say, because they are not mounted
