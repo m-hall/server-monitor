@@ -70,7 +70,8 @@ function fakeMachine() {
     return null;
   };
   const monitor = new SystemMonitor({
-    run, now: () => clock, cpuTimes: () => cpu, pause: async (ms) => { clock += ms; cpu = { user: cpu.user + ms / 10, system: cpu.system, idle: cpu.idle + ms * 0.9 }; traffic = { inBytes: traffic.inBytes + ms, outBytes: traffic.outBytes }; },
+    run, now: () => clock, cpuTimes: () => cpu, totalMemory: () => 64 * 1024 ** 3, // more than the memory in VM_STAT, whatever machine this runs on
+    pause: async (ms) => { clock += ms; cpu = { user: cpu.user + ms / 10, system: cpu.system, idle: cpu.idle + ms * 0.9 }; traffic = { inBytes: traffic.inBytes + ms, outBytes: traffic.outBytes }; },
   });
   return {
     monitor, commands,

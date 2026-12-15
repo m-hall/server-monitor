@@ -24,6 +24,7 @@ export type CommandRunner = (cmd: string, args: string[]) => Promise<string | nu
 export interface StatsSources {
   run: CommandRunner; // a command's output, or null when it can't be run or fails
   cpuTimes(): CpuTimes;
+  totalMemory(): number;
   now(): number;
   pause(ms: number): Promise<void>;
 }
@@ -145,6 +146,7 @@ class SystemMonitor {
     this.sources = {
       run,
       cpuTimes,
+      totalMemory: os.totalmem,
       now: Date.now,
       pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       ...sources,
@@ -198,7 +200,7 @@ class SystemMonitor {
     ]);
     this.previous = after;
 
-    const totalBytes = os.totalmem();
+    const totalBytes = this.sources.totalMemory();
     const breakdown = vm === null ? null : memoryFromVmStat(vm);
     const swap = swapOut === null ? null : parseSwap(swapOut);
     const usedBytes = breakdown
