@@ -1,10 +1,10 @@
-import type { AppStatus, DiskDriveStatus, UpdateStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
+import type { AppStatus, Dashboard, DiskDriveStatus, Health, StatusSummary, SystemStats, UpdateStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
 // Every element looked up here is in index.html; say what kind it is where it matters (a dialog, a form, an input).
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
-type Tab = 'services' | 'processes' | 'disks';
+type Tab = 'dashboard' | 'services' | 'processes' | 'disks';
 
 // An error from api(): `status` is the HTTP status, absent when the server could not be reached at all.
 type ApiError = Error & { status?: number };
@@ -14,6 +14,8 @@ const state: {
   features: Features;
   update: UpdateStatus | null; // null: this server doesn't look for updates (or hasn't said yet)
   tab: Tab;
+  dashboard: Dashboard | null;
+  history: { sampledAt: number; cpu: number[]; netIn: number[]; netOut: number[] }; // the last readings, for the little graphs
   apps: AppStatus[];
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
   procs: ProcessRow[];
@@ -25,7 +27,9 @@ const state: {
   csrf: null,
   features: { killScope: 'any', canEdit: true, updates: false },
   update: null,
-  tab: 'services',
+  tab: 'dashboard',
+  dashboard: null,
+  history: { sampledAt: 0, cpu: [], netIn: [], netOut: [] },
   apps: [],
   rawApps: new Map(),
   procs: [],
@@ -215,7 +219,7 @@ function showDashboard() {
 
 function selectTab(tab: Tab): void {
   state.tab = tab;
-  for (const name of ['services', 'processes', 'disks'] as const) {
+  for (const name of ['dashboard', 'services', 'processes', 'disks'] as const) {
     $(`view-${name}`).hidden = name !== tab;
     $(`tab-${name}`).setAttribute('aria-selected', String(name === tab));
   }
@@ -225,7 +229,14 @@ function selectTab(tab: Tab): void {
 async function refresh(): Promise<void> {
   clearTimeout(timer);
   try {
-    if (state.tab === 'services') {
+    if (state.tab === 'dashboard') {
+      const data: Dashboard = await api('/api/dashboard');
+      state.dashboard = data;
+      if (!installWatch) setUpdate(data.update);
+      if (data.pollSeconds) state.pollMs = data.pollSeconds * 1000;
+      remember(data.system);
+      renderDashboard();
+    } else if (state.tab === 'services') {
       const [{ apps, pollSeconds, update }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
       state.apps = apps;
       if (!installWatch) setUpdate(update);
@@ -246,6 +257,230 @@ async function refresh(): Promise<void> {
     if (status !== 401) banner(status ? message : `Cannot reach the server: ${message}`);
   }
   if (!$('dashboard').hidden && !installWatch) timer = setTimeout(refresh, state.pollMs); // an install being followed does its own asking
+}
+
+// ---------- dashboard ----------
+
+// The machine's numbers, and everything that counts toward the status (the colour of the menu bar icon). The little
+// graphs are the last readings this page has seen, so they start empty and fill as it polls.
+
+const HISTORY_LENGTH = 60;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function remember(system: SystemStats): void {
+  const h = state.history;
+  if (h.sampledAt === system.sampledAt) return; // the server hands the same reading to everyone asking within a second
+  h.sampledAt = system.sampledAt;
+  const add = (list: number[], value: number) => {
+    list.push(value);
+    if (list.length > HISTORY_LENGTH) list.shift();
+  };
+  add(h.cpu, system.cpu.usedPercent);
+  add(h.netIn, system.network?.inBytesPerSecond ?? 0);
+  add(h.netOut, system.network?.outBytesPerSecond ?? 0);
+}
+
+function formatRate(bytesPerSecond: number): string {
+  return bytesPerSecond < 1000 ? `${Math.round(bytesPerSecond)} B/s` : `${formatBytes(bytesPerSecond)}/s`;
+}
+
+function formatDuration(seconds: number): string {
+  const [d, h, m] = [Math.floor(seconds / 86400), Math.floor(seconds / 3600) % 24, Math.floor(seconds / 60) % 60];
+  if (d) return `${d}d ${h}h`;
+  if (h) return `${h}h ${m}m`;
+  return `${m}m`;
+}
+
+const pct = (n: number) => `${Math.round(n)}%`;
+
+// A bar for one amount against its limit. The fill turns orange from three quarters and red from nine tenths.
+function gauge(fraction: number, label: string): HTMLDivElement {
+  const f = Math.min(1, Math.max(0, fraction));
+  const box = el('div', `gauge ${f >= 0.9 ? 'high' : f >= 0.75 ? 'mid' : ''}`.trim());
+  box.setAttribute('role', 'meter');
+  box.setAttribute('aria-label', label);
+  box.setAttribute('aria-valuemin', '0');
+  box.setAttribute('aria-valuemax', '100');
+  box.setAttribute('aria-valuenow', String(Math.round(f * 100)));
+  const fill = el('span');
+  fill.style.width = `${f * 100}%`; // set from script: the page's content security policy forbids style attributes
+  box.append(fill);
+  return box;
+}
+
+// A line of the last readings, newest at the right edge. `max` is what the top of the graph stands for.
+function sparkline(lines: { values: number[]; className: string }[], max: number, label: string): SVGSVGElement {
+  const [width, height] = [120, 32];
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('class', 'spark');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  const title = document.createElementNS(SVG_NS, 'title');
+  title.textContent = label;
+  svg.append(title);
+  const base = document.createElementNS(SVG_NS, 'line');
+  for (const [name, value] of [['x1', 0], ['x2', width], ['y1', height - 1], ['y2', height - 1]] as const) base.setAttribute(name, String(value));
+  base.setAttribute('class', 'spark-base');
+  svg.append(base);
+  const step = width / (HISTORY_LENGTH - 1);
+  for (const { values, className } of lines) {
+    if (values.length < 2) continue;
+    const left = width - (values.length - 1) * step;
+    const points = values.map((v, i) => `${(left + i * step).toFixed(1)},${(height - 3 - Math.min(1, v / max) * (height - 6)).toFixed(1)}`);
+    const line = document.createElementNS(SVG_NS, 'polyline');
+    line.setAttribute('points', points.join(' '));
+    line.setAttribute('class', `spark-line ${className}`);
+    svg.append(line);
+  }
+  return svg;
+}
+
+function statTile(label: string, value: string, ...rest: (Node | string)[]): HTMLDivElement {
+  const tile = el('div', 'card stat');
+  tile.append(el('div', 'stat-label', label), el('div', 'stat-value', value), ...rest.map((r) => (typeof r === 'string' ? el('div', 'sub', r) : r)));
+  return tile;
+}
+
+function cpuTile(s: SystemStats): HTMLDivElement {
+  const { usedPercent, userPercent, systemPercent } = s.cpu;
+  const peak = Math.max(0, ...state.history.cpu);
+  return statTile(
+    'CPU', pct(usedPercent),
+    `${pct(userPercent)} programs · ${pct(systemPercent)} system · ${s.cores} cores`,
+    gauge(usedPercent / 100, 'CPU in use'),
+    sparkline([{ values: state.history.cpu, className: 'in' }], 100, `CPU use over the last ${state.history.cpu.length} readings: now ${pct(usedPercent)}, highest ${pct(peak)}`),
+  );
+}
+
+function memoryTile(s: SystemStats): HTMLDivElement {
+  const m = s.memory;
+  const parts = [
+    ['App', m.appBytes, 'seg-1'], ['Wired', m.wiredBytes, 'seg-2'], ['Compressed', m.compressedBytes, 'seg-3'],
+  ] as const;
+  const swap = m.swapUsedBytes !== null && m.swapTotalBytes !== null
+    ? `Swap: ${formatBytes(m.swapUsedBytes)} of ${formatBytes(m.swapTotalBytes)}`
+    : null;
+  const extras: Node[] = [];
+  if (parts.every(([, bytes]) => bytes !== null)) {
+    // thin segmented bar, with the figures in a legend under it
+    const bar = el('div', 'gauge segments');
+    bar.setAttribute('role', 'img');
+    bar.setAttribute('aria-label', `${formatBytes(m.usedBytes)} of ${formatBytes(m.totalBytes)} in use: ${parts.map(([name, bytes]) => `${name} ${formatBytes(bytes!)}`).join(', ')}`);
+    const legend = el('ul', 'legend');
+    for (const [name, bytes, className] of parts) {
+      const part = el('span', className);
+      part.style.width = `${(bytes! / m.totalBytes) * 100}%`;
+      bar.append(part);
+      const item = el('li');
+      item.append(el('span', `swatch ${className}`), `${name} ${formatBytes(bytes!)}`);
+      legend.append(item);
+    }
+    extras.push(bar, legend);
+    if (m.cachedBytes !== null) extras.push(el('div', 'sub', `${formatBytes(m.cachedBytes)} more is cached files, which are given back when something needs the space.`));
+  } else {
+    extras.push(gauge(m.usedBytes / m.totalBytes, 'Memory in use'));
+  }
+  if (swap) extras.push(el('div', 'sub', swap));
+  return statTile('Memory', formatBytes(m.usedBytes), `of ${formatBytes(m.totalBytes)} (${pct((m.usedBytes / m.totalBytes) * 100)})`, ...extras);
+}
+
+function networkTile(s: SystemStats): HTMLDivElement {
+  const n = s.network;
+  if (!n) return statTile('Network', '—', 'The network counters could not be read.');
+  const rate = (name: string, bytes: number) => {
+    const row = el('div', 'rate');
+    row.append(el('span', 'sub', name), el('span', 'stat-value small', formatRate(bytes)));
+    return row;
+  };
+  const { netIn, netOut } = state.history;
+  const max = Math.max(10_000, ...netIn, ...netOut);
+  const tile = el('div', 'card stat');
+  tile.append(
+    el('div', 'stat-label', 'Network'),
+    rate('Down', n.inBytesPerSecond),
+    rate('Up', n.outBytesPerSecond),
+    sparkline(
+      [{ values: netIn, className: 'in' }, { values: netOut, className: 'out' }], max,
+      `Network speed over the last ${netIn.length} readings: down ${formatRate(n.inBytesPerSecond)}, up ${formatRate(n.outBytesPerSecond)}, busiest ${formatRate(max)}`,
+    ),
+    el('div', 'sub', `Since the Mac started: ${formatBytes(n.inTotalBytes)} down, ${formatBytes(n.outTotalBytes)} up`),
+  );
+  return tile;
+}
+
+function loadTile(s: SystemStats): HTMLDivElement {
+  const [one, five, fifteen] = s.loadAverage;
+  return statTile(
+    'Load average', one.toFixed(2),
+    `${five.toFixed(2)} over 5 min · ${fifteen.toFixed(2)} over 15 min`,
+    gauge(one / s.cores, 'Load against the number of cores'),
+    `${s.cores} cores: a load of ${s.cores} keeps all of them busy.`,
+  );
+}
+
+function uptimeTile(s: SystemStats): HTMLDivElement {
+  const count = s.processCount === null ? '' : `${s.processCount} processes running`;
+  return statTile('Uptime', formatDuration(s.uptimeSeconds), `Up since ${when(Date.now() - s.uptimeSeconds * 1000)}`, ...(count ? [count] : []));
+}
+
+const HEALTH_TITLES: Record<Health, string> = {
+  ok: 'Everything is fine', // the same words as the iOS app's (Health.label)
+  warning: 'Needs a look',
+  problem: 'Has a problem',
+  unknown: 'Status unknown',
+  none: 'Nothing to report',
+};
+
+function renderHero(status: StatusSummary): void {
+  const hero = $('status-hero');
+  hero.className = `card hero ${status.health}`;
+  const text = el('div', 'hero-text');
+  text.append(el('div', 'hero-title', HEALTH_TITLES[status.health]), el('div', 'sub', status.headline));
+  hero.replaceChildren(el('span', 'dot'), text);
+}
+
+function renderCounted(status: StatusSummary): void {
+  const box = $('counted');
+  const rows: HTMLElement[] = [];
+  for (const s of status.services) {
+    const row = el('div', `counted-row ${s.status}`);
+    const text = el('div', 'counted-text');
+    text.append(el('div', 'name', s.name), el('div', 'sub', s.detail));
+    row.append(el('span', 'dot'), text, el('div', 'state', s.status));
+    rows.push(row);
+  }
+  for (const d of status.disks) {
+    const row = el('div', `counted-row zone-${d.zone ?? 'unknown'}`);
+    const text = el('div', 'counted-text');
+    text.append(el('div', 'name', `${d.name} (drive)`));
+    if (d.usedBytes === null || d.sizeBytes === 0) {
+      text.append(el('div', 'sub', 'How much of this drive is used is not known.'));
+    } else {
+      text.append(el('div', 'sub', `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`));
+    }
+    row.append(el('span', 'dot'), text, el('div', 'state', d.zone ?? 'unknown'));
+    rows.push(row);
+  }
+  if (rows.length === 0) {
+    rows.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
+  }
+  if (status.disksError) rows.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
+  if (status.dashboardOnly > 0) {
+    rows.push(el('div', 'sub', `${status.dashboardOnly} service${status.dashboardOnly === 1 ? ' is' : 's are'} set to dashboard only, and not counted.`));
+  }
+  box.replaceChildren(...rows);
+}
+
+function renderDashboard(): void {
+  const data = state.dashboard;
+  if (!data) return;
+  const { system, status } = data;
+  renderHero(status);
+  $('machine').textContent = [system.hostname, system.system, system.chip].filter(Boolean).join(' · ');
+  $('stats').replaceChildren(cpuTile(system), memoryTile(system), networkTile(system), loadTile(system), uptimeTile(system));
+  renderCounted(status);
 }
 
 // ---------- services ----------
@@ -858,7 +1093,7 @@ function renderUpdates(): void {
   button.className = u?.available || u?.installing ? 'primary' : '';
   button.textContent = u?.installing ? `Installing ${u.installing.version}…` : u?.available ? `Update ${u.available.version} available` : 'Updates';
 
-  if (!u) { // the Services tab hasn't been shown yet, which is what brings the status
+  if (!u) { // the Dashboard or Services tab hasn't been shown yet, which is what brings the status
     $('update-version').textContent = '';
     $('update-summary').textContent = 'Not checked yet.';
     return;
@@ -964,6 +1199,7 @@ $('update-install').addEventListener('click', installUpdate);
 // ---------- wiring ----------
 
 $('add-service').addEventListener('click', () => openEditor(null));
+$('tab-dashboard').addEventListener('click', () => selectTab('dashboard'));
 $('tab-services').addEventListener('click', () => selectTab('services'));
 $('tab-processes').addEventListener('click', () => selectTab('processes'));
 $('tab-disks').addEventListener('click', () => selectTab('disks'));

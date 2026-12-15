@@ -15,7 +15,7 @@ final class CredentialBox: @unchecked Sendable {
 }
 
 enum DashboardTab: String, CaseIterable, Identifiable {
-    case services, processes, disks
+    case dashboard, services, processes, disks
     var id: String { rawValue }
     var title: String { rawValue.capitalized }
 }
@@ -45,6 +45,10 @@ final class ServerModel {
     private(set) var connection: Connection = .idle
     private(set) var features: Features = .readOnly
 
+    private(set) var dashboard: Dashboard?
+    private(set) var history = DashboardHistory()
+    /// The server is older than the Dashboard tab: it answered 404.
+    private(set) var dashboardUnavailable = false
     private(set) var apps: [AppStatus] = []
     private(set) var storedApps: [String: StoredApp] = [:]
     private(set) var processes: [ProcessRow] = []
@@ -60,6 +64,7 @@ final class ServerModel {
     private(set) var installOutcome: InstallProgress?
     /// What went wrong asking about updates (as opposed to the server saying a check or install failed: that is in `update`).
     var updateProblem: String?
+    private(set) var hasLoadedDashboard = false
     private(set) var hasLoadedServices = false
     private(set) var hasLoadedDisks = false
     private(set) var hasLoadedProcesses = false
@@ -198,6 +203,21 @@ final class ServerModel {
                                                disks: reached && hasLoadedDisks ? disks : nil))
     }
 
+    func refreshDashboard() async {
+        await load {
+            do {
+                let data = try await client.dashboard()
+                dashboard = data
+                history.add(data.system)
+                if let seconds = data.pollSeconds { pollSeconds = min(3600, max(1, seconds)) }
+                update = data.update
+                hasLoadedDashboard = true
+            } catch ServerError.http(let status, _) where status == 404 {
+                dashboardUnavailable = true // the server answered, so the connection is fine: it just has no such tab
+            }
+        }
+    }
+
     func refreshServices() async {
         await load {
             async let statuses = client.apps()
@@ -236,6 +256,7 @@ final class ServerModel {
 
     func refresh(_ tab: DashboardTab) async {
         switch tab {
+        case .dashboard: await refreshDashboard()
         case .services: await refreshServices()
         case .processes: await refreshProcesses()
         case .disks: await refreshDisks()
@@ -278,9 +299,9 @@ final class ServerModel {
         Keychain.deletePassword(for: profile.id)
         box.credentials = nil
         connection = .signInRequired(nil)
-        apps = []; processes = []; disks = []; update = nil
+        dashboard = nil; history = DashboardHistory(); apps = []; processes = []; disks = []; update = nil
         installTask?.cancel(); installingVersion = nil; installOutcome = nil; updateProblem = nil
-        hasLoadedServices = false; hasLoadedProcesses = false; hasLoadedDisks = false
+        hasLoadedDashboard = false; hasLoadedServices = false; hasLoadedProcesses = false; hasLoadedDisks = false
         banner = nil
     }
 

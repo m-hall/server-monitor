@@ -1,12 +1,18 @@
 import Foundation
 
 /// How a server is doing overall: the colour of the dot beside it. The same rule as the Mac's menu bar icon.
-enum Health: Equatable, Sendable {
+enum Health: String, Codable, Equatable, Sendable {
     case none      // nothing to report on yet: no services, and no tracked drives
     case ok        // everything online
     case warning   // something is offline or still starting, or a drive is cloudy
     case problem   // something is unresponsive, or a drive is stormy
     case unknown   // can't tell
+
+    /// A state this app has never heard of (from a newer server) is shown as unknown rather than failing to load.
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        self = Health(rawValue: raw) ?? .unknown
+    }
 }
 
 enum Summary {

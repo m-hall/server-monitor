@@ -295,6 +295,87 @@ struct UpdateStatus: Codable, Equatable, Sendable {
     var releasesUrl: String
 }
 
+// MARK: - Dashboard
+
+/// How the machine itself is doing. Percentages are of the whole machine (all its cores together); anything the server
+/// couldn't read is nil.
+struct SystemStats: Codable, Equatable, Sendable {
+    struct CPU: Codable, Equatable, Sendable {
+        var usedPercent: Double
+        var userPercent: Double
+        var systemPercent: Double
+    }
+
+    struct Memory: Codable, Equatable, Sendable {
+        var totalBytes: Int64
+        /// What Activity Monitor calls "Memory Used": app + wired + compressed.
+        var usedBytes: Int64
+        var appBytes: Int64?
+        var wiredBytes: Int64?
+        var compressedBytes: Int64?
+        /// Files kept in memory for speed; given back when something needs the space.
+        var cachedBytes: Int64?
+        var swapUsedBytes: Int64?
+        var swapTotalBytes: Int64?
+    }
+
+    /// Wi-Fi and Ethernet together.
+    struct Network: Codable, Equatable, Sendable {
+        var inBytesPerSecond: Double
+        var outBytesPerSecond: Double
+        var inTotalBytes: Int64    // since the Mac started
+        var outTotalBytes: Int64
+    }
+
+    var hostname: String
+    var system: String
+    var chip: String?
+    var cores: Int
+    var uptimeSeconds: Double
+    /// Over the last 1, 5 and 15 minutes.
+    var loadAverage: [Double]
+    var processCount: Int?
+    var cpu: CPU
+    var memory: Memory
+    var network: Network?
+    var sampledAt: Double   // milliseconds since 1970
+}
+
+/// A tracked drive, as the server counts it toward the status.
+struct TrackedDisk: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var zone: SpaceZone?   // nil when the drive's use is not known
+    var usedBytes: Int64?
+    var sizeBytes: Int64
+}
+
+struct StatusService: Codable, Equatable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    var status: ServiceStatus
+    var detail: String
+}
+
+/// Everything that counts toward how the server is doing overall (the same rule as the Mac's menu bar icon), worked out by
+/// the server: the services that aren't dashboard only, and the drives that are tracked.
+struct StatusSummary: Codable, Equatable, Sendable {
+    var health: Health
+    var headline: String
+    var services: [StatusService]
+    var disks: [TrackedDisk]
+    var dashboardOnly: Int       // services left out of the status
+    var disksError: String?      // why the tracked drives are missing from `disks`, when they are
+}
+
+/// What the Dashboard tab shows. A server from before the tab existed answers 404.
+struct Dashboard: Decodable, Equatable, Sendable {
+    var system: SystemStats
+    var status: StatusSummary
+    var pollSeconds: Int?
+    var update: UpdateStatus?
+}
+
 struct UpdateResponse: Decodable, Equatable, Sendable {
     var update: UpdateStatus
 }

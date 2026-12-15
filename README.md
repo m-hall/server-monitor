@@ -135,6 +135,8 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 - **Servers.** The first screen lists your servers, each with a coloured dot and a line such as "3 online · 1 offline",
   worked out the same way as the menu bar icon (services set to dashboard only are left out, tracked drives count). Add,
   edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and poll rate.
+- **Dashboard.** The first tab: how the Mac is doing and what counts toward its status (see "Dashboard tab" below).
+  A server older than this tab has no Dashboard tab, and the app opens on Services instead.
 - **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
   editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
@@ -287,6 +289,33 @@ bin/install-launchd.sh uninstall  # remove
 
 It is installed as a *LaunchAgent*, so it runs while you're logged in. Apps launched with `open -a` need that GUI
 session. For a headless Mac, enable automatic login.
+
+## Dashboard tab
+
+The first tab, and the one the page opens on. It has two halves.
+
+**This Mac** shows how the machine is doing, refreshed at the dashboard's poll rate (see "How often things are checked"):
+
+- **CPU**: how much of the whole machine is in use, split into programs and system, with a graph of the last readings.
+- **Memory**: what Activity Monitor calls Memory Used (app, wired and compressed memory, shown as three parts of one bar),
+  out of the Mac's total. Cached files aren't counted as used, because they are given back when something needs the
+  space. Swap in use is shown under it.
+- **Network**: download and upload speed over Wi-Fi and Ethernet together, a graph, and the totals since the Mac started.
+  Loopback and VPN tunnels aren't added in, because their traffic is already counted on the port it travels over.
+- **Load average** over 1, 5 and 15 minutes, against the number of cores, and **Uptime** with the number of processes.
+
+CPU use and network speed are worked out from the change since the previous reading, so the first reading after a
+pause (or since the server started) takes about half a second. The graphs hold the last 60 readings this page has seen; they start empty each time
+the page is opened. Nothing is measured while no one has the Dashboard tab open, and the readings are taken with
+`vm_stat`, `sysctl` and `netstat`, never with anything that needs more access than the server already has.
+
+**Counts toward the status** is what decides the colour of the menu bar icon (and of the dot beside the server in the
+iOS app): the services that aren't set to dashboard only, and the drives tracked in the menu bar. The big line at the top
+is the worst of them (the same rule as the icon: unresponsive services and stormy drives are a problem, offline or
+starting services and cloudy drives a warning), and each of them is listed below it with its own state. Services set to
+dashboard only are counted and mentioned at the bottom, not listed.
+
+The same numbers are available to other tools as `GET /api/dashboard` (signed in, like the rest of the API).
 
 ## Services tab
 

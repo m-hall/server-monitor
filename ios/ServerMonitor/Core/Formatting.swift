@@ -16,6 +16,23 @@ enum Format {
 
     static func bytes(_ bytes: Int64) -> String { self.bytes(Double(bytes)) }
 
+    /// "1.2 MB/s", "512 B/s"
+    static func rate(_ bytesPerSecond: Double) -> String {
+        bytesPerSecond < 1000 ? "\(Int(bytesPerSecond.rounded())) B/s" : "\(bytes(bytesPerSecond))/s"
+    }
+
+    /// How long the Mac has been up: "6d 9h", "3h 12m", "12m".
+    static func duration(seconds: Double) -> String {
+        let total = Int(max(0, seconds))
+        let (days, hours, minutes) = (total / 86400, total / 3600 % 24, total / 60 % 60)
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(minutes)m" }
+        return "\(minutes)m"
+    }
+
+    /// A percentage that is already one, as a whole number: "17%".
+    static func share(_ percent: Double) -> String { "\(Int(percent.rounded()))%" }
+
     /// A process's memory, from `ps`'s kilobytes.
     static func memory(kb: Int) -> String {
         if kb >= 1024 * 1024 { return String(format: "%.1f GB", Double(kb) / 1024 / 1024) }

@@ -14,6 +14,7 @@ import { createServer } from '../src/server.ts';
 import { ProcessTable } from '../src/procs.ts';
 import { DiskTable, DiskListError } from '../src/disks.ts';
 import type { DiskReader } from '../src/disks.ts';
+import { SystemMonitor } from '../src/stats.ts';
 import { UpdateManager } from '../src/updates.ts';
 import type { InstallerProcess } from '../src/updates.ts';
 
@@ -63,14 +64,14 @@ const freePort = () =>
   });
 
 // Boots a real HTTPS server on a temp dir and logs in. Returns helpers bound to the session.
-async function boot(t: TestContext, { server = {}, apps = [], procs, disks, updates }: { server?: object; apps?: object[]; procs?: ProcessTable; disks?: DiskTable; updates?: UpdateManager } = {}) {
+async function boot(t: TestContext, { server = {}, apps = [], procs, disks, updates, stats }: { server?: object; apps?: object[]; procs?: ProcessTable; disks?: DiskTable; updates?: UpdateManager; stats?: SystemMonitor } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
   fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data', ...server }, apps }));
   const store = new ConfigStore(file);
   const user = { username: 'mia', passwordHash: await hashPassword(PASSWORD) };
-  const srv = createServer({ store, user, procs, disks, updates, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  const srv = createServer({ store, user, procs, disks, updates, stats, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const { port } = srv.address() as net.AddressInfo;
@@ -100,7 +101,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   assert.equal(page.status, 200);
   assert.match(page.headers['content-security-policy'], /script-src 'self'/);
   assert.equal(page.headers['strict-transport-security'], undefined); // self-signed
-  for (const p of ['/api/apps', '/api/processes', '/api/disks', '/api/config', '/api/me']) {
+  for (const p of ['/api/apps', '/api/dashboard', '/api/processes', '/api/disks', '/api/config', '/api/me']) {
     assert.equal((await request(port, 'GET', p)).status, 401, p);
   }
   assert.equal((await request(port, 'GET', '/../config.json')).status, 404);
@@ -225,6 +226,58 @@ test('disk list', async (t) => {
   assert.equal(res.json.disks.length, 1);
   const [stick] = res.json.disks[0].volumes;
   assert.deepEqual([stick.name, stick.mounted, stick.mountPoint, stick.usedBytes, stick.freeBytes], ['Stick', true, '/Volumes/Stick', 500, 400]);
+});
+
+test('the dashboard tab: the machine, and what counts toward the status', async (t) => {
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: [{
+        DeviceIdentifier: 'disk9', Size: 1000,
+        Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }],
+      }],
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ MediaName: 'Stick', Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 1000, freeBytes: 50 }), // 950 used: stormy by default
+  };
+  const stats = new SystemMonitor({ run: async () => null }); // reads this machine, minus the Mac-only tools
+  const apps = [
+    { id: 'up', name: 'Up', check: { type: 'process', pattern: 'a-process-that-does-not-exist-up' }, affectsStatus: false },
+    { id: 'down', name: 'Down', check: { type: 'process', pattern: 'a-process-that-does-not-exist' } },
+  ];
+  const { get, send } = await boot(t, { apps, disks: new DiskTable({ reader }), stats });
+
+  let res = await get('/api/dashboard');
+  assert.equal(res.status, 200);
+  assert.equal(res.json.pollSeconds, 5);
+  assert.equal(res.json.update, null);
+  const { system, status } = res.json;
+  assert.ok(system.cores > 0 && system.memory.totalBytes > 0 && system.uptimeSeconds > 0);
+  assert.ok(system.cpu.usedPercent >= 0 && system.cpu.usedPercent <= 100);
+  assert.equal(system.loadAverage.length, 3);
+  assert.equal(typeof system.processCount, 'number');
+  // one service counts and is offline; the other is dashboard only; no drive is tracked yet
+  assert.deepEqual(status.services.map((s: any) => [s.id, s.status]), [['down', 'offline']]);
+  assert.deepEqual([status.health, status.headline, status.dashboardOnly, status.disks], ['warning', '1 offline', 1, []]);
+
+  const key = (await get('/api/disks')).json.disks[0].key;
+  assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true })).status, 200);
+  res = await get('/api/dashboard');
+  assert.deepEqual(res.json.status.disks, [{ id: key, name: 'Stick', zone: 'stormy', usedBytes: 950, sizeBytes: 1000 }]);
+  assert.deepEqual([res.json.status.health, res.json.status.headline], ['problem', '1 offline · 1 disk stormy']);
+});
+
+test('the dashboard tab still answers when the drives can not be read', async (t) => {
+  const broken: DiskReader = {
+    list: async () => { throw new DiskListError('diskutil is not answering'); },
+    apfs: async () => ({}), info: async () => ({}), space: async () => ({ totalBytes: 0, freeBytes: 0 }),
+  };
+  const { get, store } = await boot(t, { disks: new DiskTable({ reader: broken }), stats: new SystemMonitor({ run: async () => null }) });
+  store.config.trackedDisks.add('Stick · 1000'); // as if it had been ticked while the drive could be read
+  const res = await get('/api/dashboard');
+  assert.equal(res.status, 200);
+  assert.deepEqual([res.json.status.health, res.json.status.disks], ['none', []]);
+  assert.match(res.json.status.disksError, /diskutil is not answering/);
 });
 
 test('disks can be refreshed one at a time or all together', async (t) => {

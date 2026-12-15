@@ -9,9 +9,8 @@ import pkg from '../package.json' with { type: 'json' };
 import type { AppManager } from './apps.ts';
 import type { ServerSettings, ConfigStore } from './config.ts';
 import type { Tls } from './cert.ts';
-import type { TrackedDisk } from './api.ts';
 import type { DiskTable } from './disks.ts';
-import { describeDrive } from './limits.ts';
+import { trackedDisks } from './health.ts';
 
 const { version } = pkg;
 const MAX_BODY = 8 * 1024;
@@ -28,7 +27,6 @@ function readBody(req: http.IncomingMessage): Promise<string> {
     req.on('error', reject);
   });
 }
-const DISKS_WAIT_MS = 1500;
 
 export interface ControlServer {
   server: http.Server;
@@ -50,34 +48,13 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
     res.end(payload);
   };
 
-  // The drives marked as tracked, with the zone each is in. The menu bar asks every few seconds and gives up after a few
-  // more, so a slow or broken `diskutil` must never hold up (or fail) the services' status: it just leaves them out.
-  async function trackedDisks(): Promise<TrackedDisk[]> {
-    if (store.config.trackedDisks.size === 0) return []; // nothing to look at, so nothing is read
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    try {
-      const drives = await Promise.race([
-        disks.drives(),
-        new Promise<null>((resolve) => { timer = setTimeout(resolve, DISKS_WAIT_MS, null); }),
-      ]);
-      return (drives ?? [])
-        .filter((d) => store.isTracked(d.key))
-        .map((d) => describeDrive(d, store.diskLimits(d.key), true))
-        .map((d) => ({ id: d.key, name: d.name, zone: d.zone, usedBytes: d.usedBytes, sizeBytes: d.sizeBytes }));
-    } catch {
-      return [];
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url!, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/status') {
-        const [apps, trackedDrives] = await Promise.all([
+        const [apps, tracked] = await Promise.all([
           manager.status({ affectingStatus: true }), // the rest are for the dashboard only
-          trackedDisks(),
+          trackedDisks(store, disks),
         ]);
         return send(res, 200, {
           version,
@@ -87,7 +64,7 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
           certificateNames: store.config.server.tls.altNames, // the names the menu bar app offers to edit
           pollSeconds: store.polling.menuBarSeconds, // changed from the dashboard; the menu bar app follows it
           apps: apps.map(({ id, name, status, detail, canStart }) => ({ id, name, status, detail, canStart })),
-          disks: trackedDrives,
+          disks: tracked.disks,
         });
       }
       const m = /^\/apps\/([a-z0-9][a-z0-9_-]{0,63})\/start$/.exec(url.pathname);

@@ -7,13 +7,15 @@ import {
   Authenticator, SessionStore, LoginThrottle, hashPassword, saveUser, safeEqual, validateNewLogin,
 } from './auth.ts';
 import type { Session, User } from './auth.ts';
-import type { DiskDrive, DiskDriveStatus, Features, ProcessRow } from './api.ts';
+import type { Dashboard, DiskDrive, DiskDriveStatus, Features, ProcessRow } from './api.ts';
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
 import { DiskTable } from './disks.ts';
+import { summarizeStatus, trackedDisks } from './health.ts';
 import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
+import { SystemMonitor } from './stats.ts';
 import type { UpdateManager } from './updates.ts';
 
 // A request body: untrusted, so every field is checked before it is used.
@@ -140,7 +142,7 @@ const ROUTES = {
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
 // create-login form, protected by `setupToken` (known only to the app that launched us) and open to this Mac only.
-function createServer({ store, user, tls, procs = new ProcessTable(), disks = new DiskTable(), setupToken: initialSetupToken = null, updates = null }: {
+function createServer({ store, user, tls, procs = new ProcessTable(), disks = new DiskTable(), setupToken: initialSetupToken = null, updates = null, stats = new SystemMonitor() }: {
   store: ConfigStore;
   user: User | null;
   tls: Tls;
@@ -148,6 +150,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   disks?: DiskTable;
   setupToken?: string | null;
   updates?: UpdateManager | null; // null: this server doesn't look for new versions of itself
+  stats?: SystemMonitor;
 }): MonitorServer {
   const { server: settings } = store.config;
   const statics = loadStatic();
@@ -358,6 +361,21 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/apps') {
         // the poll rate rides along, so every open dashboard follows a change within one refresh
         return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds, update: updates?.status ?? null });
+      }
+      if (url.pathname === '/api/dashboard') {
+        const [system, count, apps, tracked] = await Promise.all([
+          stats.read(),
+          procs.snapshot().then((all) => all.length, () => null), // the process list may be unreadable; the rest still shows
+          manager.status(),
+          trackedDisks(store, disks),
+        ]);
+        const body: Dashboard = {
+          system: { ...system, processCount: count },
+          status: summarizeStatus(apps, tracked.disks, tracked.error),
+          pollSeconds: store.polling.dashboardSeconds,
+          update: updates?.status ?? null,
+        };
+        return send(res, 200, body);
       }
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });

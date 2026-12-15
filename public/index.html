@@ -34,13 +34,23 @@
       </div>
     </header>
     <nav class="tabs" role="tablist">
-      <button id="tab-services" type="button" role="tab" aria-selected="true">Services</button>
+      <button id="tab-dashboard" type="button" role="tab" aria-selected="true">Dashboard</button>
+      <button id="tab-services" type="button" role="tab" aria-selected="false">Services</button>
       <button id="tab-processes" type="button" role="tab" aria-selected="false">Processes</button>
       <button id="tab-disks" type="button" role="tab" aria-selected="false">Disks</button>
     </nav>
     <p id="banner" class="error" role="alert" hidden></p>
 
-    <section id="view-services">
+    <section id="view-dashboard">
+      <div id="status-hero" class="card hero none" role="status"></div>
+      <h2 class="section-title">This Mac <span id="machine" class="muted"></span></h2>
+      <div id="stats" class="stats"></div>
+      <h2 class="section-title">Counts toward the status</h2>
+      <p class="hint section-hint">The services that aren't set to dashboard only, and the drives tracked in the menu bar. They decide the colour of the menu bar icon.</p>
+      <div id="counted" class="card counted"></div>
+    </section>
+
+    <section id="view-services" hidden>
       <div class="toolbar">
         <button id="add-service" type="button" class="primary">Add service</button>
       </div>

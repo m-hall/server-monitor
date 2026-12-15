@@ -211,6 +211,7 @@ actor ServerClient {
         return login
     }
 
+    func dashboard() async throws -> Dashboard { try await call("GET", "/api/dashboard") }
     func apps() async throws -> AppsResponse { try await call("GET", "/api/apps") }
     func config() async throws -> ConfigResponse { try await call("GET", "/api/config") }
     func processes(all: Bool) async throws -> [ProcessRow] {

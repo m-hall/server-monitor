@@ -122,6 +122,52 @@ let fromServer = Format.monitoringDraft(for: listening, taken: ["foo"])
 check(fromServer.check.type == .port && fromServer.check.port == 3000 && fromServer.process?.name == "Foo" && fromServer.start == "node server.js" && fromServer.id == "foo-2",
       "monitor a listening process: a port check, watching the process")
 
+// MARK: - Dashboard
+
+let dashboardJSON = #"""
+{"system":{"hostname":"mini.local","system":"macOS 15.2","chip":"Apple M4","cores":10,"uptimeSeconds":551065,"loadAverage":[4.15,3.35,3.4],"processCount":null,
+ "cpu":{"usedPercent":17.5,"userPercent":12,"systemPercent":5.5},
+ "memory":{"totalBytes":68719476736,"usedBytes":32910016512,"appBytes":25647644672,"wiredBytes":5751160832,"compressedBytes":1511211008,"cachedBytes":33440055296,"swapUsedBytes":null,"swapTotalBytes":null},
+ "network":{"inBytesPerSecond":1243.3,"outBytesPerSecond":817,"inTotalBytes":162818574889,"outTotalBytes":12188047221},"sampledAt":1765000000000},
+ "status":{"health":"problem","headline":"1 online · 1 disk stormy","services":[{"id":"web","name":"Web","status":"online","detail":"1 process"}],
+  "disks":[{"id":"Stick · 1000","name":"Stick","zone":"stormy","usedBytes":950,"sizeBytes":1000},{"id":"x","name":"X","zone":null,"usedBytes":null,"sizeBytes":5}],
+  "dashboardOnly":2,"disksError":null},
+ "pollSeconds":5,"update":null}
+"""#
+let dash = decode(Dashboard.self, dashboardJSON)
+check(dash?.system.cores == 10 && dash?.system.memory.totalBytes == 68_719_476_736 && dash?.system.memory.swapUsedBytes == nil, "decodes the machine's numbers, and the ones it couldn't read")
+check(dash?.system.processCount == nil && dash?.system.network?.inTotalBytes == 162_818_574_889 && dash?.system.loadAverage.count == 3, "decodes the network, load and a missing process count")
+check(dash?.status.health == .problem && dash?.status.services.first?.status == .online && dash?.status.dashboardOnly == 2, "decodes what counts toward the status")
+check(dash?.status.disks.map(\.zone) == [.stormy, nil] && dash?.status.disksError == nil && dash?.pollSeconds == 5, "decodes the tracked drives, one whose use isn't known")
+check(decode(Dashboard.self, dashboardJSON.replacingOccurrences(of: "\"problem\"", with: "\"from-the-future\""))?.status.health == .unknown, "a health from a newer server shows as unknown")
+check(decode(Dashboard.self, dashboardJSON.replacingOccurrences(of: #""network":{"inBytesPerSecond":1243.3,"outBytesPerSecond":817,"inTotalBytes":162818574889,"outTotalBytes":12188047221}"#, with: #""network":null"#))?.system.network == nil,
+      "a machine whose network can't be read has none")
+
+check(Format.rate(0) == "0 B/s" && Format.rate(999.4) == "999 B/s" && Format.rate(1243) == "1.2 KB/s" && Format.rate(52_000_000) == "52.0 MB/s", "rate: bytes, then KB/s and up")
+check(Format.duration(seconds: 59) == "0m" && Format.duration(seconds: 3 * 3600 + 12 * 60) == "3h 12m" && Format.duration(seconds: 551_065) == "6d 9h", "duration: minutes, hours, days")
+check(Format.share(17.5) == "18%" && Format.share(0.2) == "0%", "a percentage as a whole number")
+
+func reading(_ at: Double, cpu: Double, down: Double = 0, up: Double = 0) -> SystemStats {
+    var system = dash!.system
+    system.sampledAt = at
+    system.cpu.usedPercent = cpu
+    system.network = SystemStats.Network(inBytesPerSecond: down, outBytesPerSecond: up, inTotalBytes: 0, outTotalBytes: 0)
+    return system
+}
+var history = DashboardHistory()
+history.add(reading(1, cpu: 10, down: 100, up: 5))
+history.add(reading(1, cpu: 99))   // the same reading again: not added twice
+history.add(reading(2, cpu: 20, down: 200, up: 6))
+check(history.cpu == [10, 20] && history.netIn == [100, 200] && history.netOut == [5, 6], "history: one point per reading")
+for i in 3...80 { history.add(reading(Double(i), cpu: Double(i))) }
+check(history.cpu.count == DashboardHistory.length && history.cpu.last == 80 && history.cpu.first == 21, "history: keeps only the last readings")
+var noNetwork = dash!.system
+noNetwork.network = nil
+noNetwork.sampledAt = 1
+var quiet = DashboardHistory()
+quiet.add(noNetwork)
+check(quiet.netIn == [0] && quiet.netOut == [0], "history: a machine without a network reading counts as quiet")
+
 // MARK: - Health
 
 check(Summary.health(services: [], disks: []) == .none, "no services: no dot")
@@ -367,6 +413,13 @@ let everyProcess = (try? await client.processes(all: true)) ?? []
 check(everyProcess.count >= myProcesses.count && everyProcess.contains { !$0.mine && !$0.killable }, "server: lists every process, and won't let another user's be quit")
 let disks = (try? await client.disks()) ?? []
 check(!disks.isEmpty && disks.allSatisfy { !$0.key.isEmpty }, "server: lists the drives")
+
+// the dashboard tab
+let dashboardNow = try? await client.dashboard()
+check(dashboardNow?.system.cores ?? 0 > 0 && dashboardNow?.system.memory.totalBytes ?? 0 > 0 && dashboardNow?.system.cpu.usedPercent ?? -1 >= 0, "server: says how the machine is doing")
+check(dashboardNow?.pollSeconds == 5 && dashboardNow?.update?.currentVersion == "1.0.0", "server: the dashboard says how often to ask again, and what version it is")
+check(dashboardNow?.status.services.map(\.id) == ["always-on", "idle-port"] && dashboardNow?.status.dashboardOnly == 1, "server: only the services that count are in the status")
+check(dashboardNow?.status.health == .warning && dashboardNow?.status.headline == "1 online · 1 offline", "server: the status is the worst of what counts")
 
 // updates
 check(apps?.update?.currentVersion == "1.0.0" && apps?.update?.available == nil, "server: says what version it is, and has not looked for a newer one yet")

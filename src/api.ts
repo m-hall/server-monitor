@@ -168,3 +168,55 @@ export interface TrackedDisk {
   usedBytes: number | null;
   sizeBytes: number;
 }
+
+// How the machine itself is doing, as the dashboard's first tab shows it. Percentages are of the whole machine (all its
+// cores together); anything that can't be read on this machine is null rather than a made-up zero.
+export interface SystemStats {
+  hostname: string;
+  system: string; // "macOS 15.2"
+  chip: string | null; // "Apple M4 Pro"
+  cores: number;
+  uptimeSeconds: number;
+  loadAverage: [number, number, number]; // over the last 1, 5 and 15 minutes
+  processCount: number | null;
+  cpu: { usedPercent: number; userPercent: number; systemPercent: number };
+  memory: {
+    totalBytes: number;
+    usedBytes: number; // what Activity Monitor calls "Memory Used": app + wired + compressed
+    appBytes: number | null;
+    wiredBytes: number | null;
+    compressedBytes: number | null;
+    cachedBytes: number | null; // files kept in memory for speed; given back when something needs the space
+    swapUsedBytes: number | null;
+    swapTotalBytes: number | null;
+  };
+  network: {
+    inBytesPerSecond: number;
+    outBytesPerSecond: number;
+    inTotalBytes: number; // since the Mac started
+    outTotalBytes: number;
+  } | null; // Wi-Fi and Ethernet together (not loopback or VPN tunnels, whose traffic is also on those); null when it can't be read
+  sampledAt: number;
+}
+
+// How a server is doing overall: the colour of the dot on the menu bar icon, and of the one beside the server in the
+// iOS app's list.
+export type Health = 'none' | 'ok' | 'warning' | 'problem' | 'unknown';
+
+// Everything that counts toward that: the services not set to "dashboard only", and the drives marked as tracked.
+export interface StatusSummary {
+  health: Health;
+  headline: string; // "3 online · 1 unresponsive · 1 disk stormy"
+  services: Pick<AppStatus, 'id' | 'name' | 'status' | 'detail'>[];
+  disks: TrackedDisk[];
+  dashboardOnly: number; // services left out of the status
+  disksError: string | null; // why the tracked drives are missing from `disks`, when they are
+}
+
+// What the Dashboard tab shows (`GET /api/dashboard`).
+export interface Dashboard {
+  system: SystemStats;
+  status: StatusSummary;
+  pollSeconds: number; // as in /api/apps
+  update: UpdateStatus | null;
+}

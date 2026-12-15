@@ -25,14 +25,27 @@ struct ServerDetailView: View {
     let model: ServerModel
     @Environment(ServerStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @State private var tab: DashboardTab = .services
+    @State private var tab: DashboardTab
     @State private var sheet: DetailSheet?
     @State private var signingOut = false
+
+    init(model: ServerModel) {
+        self.model = model
+        _tab = State(initialValue: model.dashboardUnavailable ? .services : .dashboard)
+    }
+
+    /// A server from before the Dashboard tab existed has none to show.
+    private var tabs: [DashboardTab] {
+        DashboardTab.allCases.filter { $0 != .dashboard || !model.dashboardUnavailable }
+    }
 
     var body: some View {
         content
             .navigationTitle(model.profile.displayName)
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: model.dashboardUnavailable) { _, unavailable in
+                if unavailable && tab == .dashboard { tab = .services }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { menu }
             }
@@ -69,12 +82,13 @@ struct ServerDetailView: View {
             // Not a TabView: its tabs can't add buttons or a search field to this screen's navigation bar.
             VStack(spacing: 0) {
                 Picker("Section", selection: $tab) {
-                    ForEach(DashboardTab.allCases) { Text($0.title).tag($0) }
+                    ForEach(tabs) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal)
                 .padding(.vertical, 8)
                 switch tab {
+                case .dashboard: DashboardView(model: model)
                 case .services: ServicesView(model: model, sheet: $sheet)
                 case .processes: ProcessesView(model: model, sheet: $sheet)
                 case .disks: DisksView(model: model, sheet: $sheet)
