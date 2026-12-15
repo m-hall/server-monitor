@@ -15,9 +15,12 @@ enum ServerEditorTarget: Identifiable {
 
 struct ServerListView: View {
     @Environment(ServerStore.self) private var store
+    @Environment(AlertCenter.self) private var alerts
+    @Environment(\.scenePhase) private var scenePhase
     @State private var path: [UUID] = []
     @State private var editing: ServerEditorTarget?
     @State private var deleting: ServerProfile?
+    @State private var showingAlerts = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -51,8 +54,11 @@ struct ServerListView: View {
             }
             .navigationTitle("Servers")
             .toolbar {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    if !store.servers.isEmpty { EditButton() }
+                    Button("Notifications", systemImage: alerts.settings.anyOn ? "bell" : "bell.slash") { showingAlerts = true }
+                }
                 if !store.servers.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) { EditButton() }
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Add Server", systemImage: "plus") { editing = .new }
                     }
@@ -64,6 +70,10 @@ struct ServerListView: View {
             .sheet(item: $editing) { target in
                 ServerEditorView(target: target)
             }
+            .sheet(isPresented: $showingAlerts) { AlertSettingsView() }
+            // Asks to send notifications once there are servers to watch, and asks iOS for its next background look.
+            .task(id: store.servers.isEmpty) { await alerts.prepare(hasServers: !store.servers.isEmpty) }
+            .onChange(of: scenePhase) { _, phase in if phase == .background { alerts.scheduleRefresh() } }
             .confirmationDialog(
                 "Remove \(deleting?.displayName ?? "this server")?",
                 isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),

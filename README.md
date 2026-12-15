@@ -139,6 +139,14 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
   editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
 - **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's **Limits** and tracking.
+- **Notifications.** The bell button turns on local notifications, with no push service or account involved. Each can be
+  switched off: a service that counts toward the status goes offline or stops responding; a tracked drive reaches a worse
+  zone (sunny to cloudy, cloudy to stormy); a server can't be connected to (it stops answering, needs you to sign in
+  again, or its certificate needs approval). Only a change for the worse is announced, once, and a first look at a server
+  only sets the baseline. The app looks while it is open and when iOS wakes it in the background (Background App Refresh),
+  which iOS decides: usually every 15 minutes to a few hours, less often if you rarely open the app or Low Power Mode is
+  on, and never after a force-quit. So alerts can be late. Servers on your home network can't be reached from elsewhere,
+  so leaving home without a VPN looks like they went away.
 - **Updates.** **⋯ → Check for Updates** shows the version the server runs and whether a newer one exists, with its
   release notes, and can **Install and Restart** it (see "Updating from the dashboard or the iPhone" above). A server
   with a newer version available says so in the list. A server from before this feature existed doesn't offer updates, and the app leaves the item out for it.
@@ -147,7 +155,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
   quit buttons show.
 
 **Signing in.** The app asks for the username and password once per server and keeps the password in the iOS Keychain
-(this device only, while it is unlocked). It signs in again by itself when a session ends. **Sign Out** forgets the
+(this device only, once it has been unlocked since it started, so background looks work with the phone locked). It signs in again by itself when a session ends. **Sign Out** forgets the
 password on the device. Each server's session is separate, so being signed in to several is no problem.
 
 **The certificate.** A server using the certificate it made for itself (the default) is one iOS doesn't know, so, as

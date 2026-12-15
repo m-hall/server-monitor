@@ -74,6 +74,8 @@ final class ServerModel {
 
     @ObservationIgnored private let box: CredentialBox
     @ObservationIgnored let client: ServerClient
+    /// Told how each look at the server went, so it can notify of anything that got worse.
+    @ObservationIgnored weak var alerts: AlertCenter?
     @ObservationIgnored private var lastDiskRead = Date.distantPast
     @ObservationIgnored private var installTask: Task<Void, Never>?
 
@@ -152,11 +154,13 @@ final class ServerModel {
             features = await client.features
             connection = .online
             lastUpdated = Date()
+            report(reached: true)
             return true
         } catch is CancellationError {
             return false
         } catch {
             handle(error)
+            report(reached: false)
             return false
         }
     }
@@ -174,6 +178,24 @@ final class ServerModel {
         case .locked, .badResponse: connection = .unreachable(error.localizedDescription)
         case .http(_, let message): connection = .unreachable(message)
         }
+    }
+
+    /// Hands what the last look showed to the alerts. A look that failed has nothing new to say about the services or
+    /// drives, only about the connection.
+    private func report(reached: Bool) {
+        let reach: Reach
+        switch connection {
+        case .online: reach = .working
+        case .unreachable(let message): reach = .unreachable(message)
+        case .signInRequired: reach = .signInRequired
+        case .certificate: reach = .certificate
+        case .idle, .connecting: return
+        }
+        // (A failure that isn't the connection's, such as a bad reply, leaves it online: not something to report.)
+        if !reached && reach == .working { return }
+        alerts?.observe(profile, AlertSnapshot(reach: reach,
+                                               services: reached && hasLoadedServices ? apps : nil,
+                                               disks: reached && hasLoadedDisks ? disks : nil))
     }
 
     func refreshServices() async {
@@ -208,6 +230,7 @@ final class ServerModel {
     /// What the server list shows: services, and the drives (which the server only re-reads hourly, so a minute is plenty).
     func refreshSummary() async {
         await refreshServices()
+        guard connection == .online else { return } // no point asking again of a server that didn't answer
         if Date().timeIntervalSince(lastDiskRead) > 60 { await refreshDisks() }
     }
 

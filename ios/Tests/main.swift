@@ -237,6 +237,81 @@ check((try? login.validate()) == nil, "login: the two new passwords must match")
 login.confirm = login.password; login.username = "  "
 check((try? login.validate()) == nil, "login: a username is needed")
 
+// MARK: - Alerts
+
+func svc(_ id: String, _ status: ServiceStatus, counts: Bool = true) -> AppStatus {
+    var s = service(status, counts: counts)
+    s.id = id; s.name = id.capitalized
+    return s
+}
+func look(_ services: [AppStatus]? = nil, _ disks: [DiskDriveStatus]? = nil, reach: Reach = .working) -> AlertSnapshot {
+    AlertSnapshot(reach: reach, services: services, disks: disks)
+}
+func judge(_ snapshot: AlertSnapshot, after memory: AlertMemory?, _ settings: AlertSettings = AlertSettings(), failuresNeeded: Int = 1)
+    -> (events: [AlertEvent], memory: AlertMemory) {
+    AlertEvaluator.evaluate(snapshot, memory: memory, settings: settings, failuresNeeded: failuresNeeded)
+}
+
+let baseline = judge(look([svc("web", .online), svc("db", .offline)], [drive(.sunny)]), after: nil)
+check(baseline.events.isEmpty, "alerts: a first look only sets the baseline, even when something is already down")
+let webDown = judge(look([svc("web", .offline), svc("db", .offline)]), after: baseline.memory)
+check(webDown.events.map(\.key) == ["service-web"], "alerts: a service going offline is announced; one already down isn't")
+check(webDown.events.first?.message == "Web is offline.", "alerts: says which service")
+check(judge(look([svc("web", .unresponsive)]), after: baseline.memory).events.first?.message == "Web isn't responding.", "alerts: an unresponsive service is down too")
+check(judge(look([svc("web", .offline)]), after: webDown.memory).events.isEmpty, "alerts: a service that stays down is announced once")
+let webBack = judge(look([svc("web", .online)]), after: webDown.memory)
+check(webBack.events.isEmpty && judge(look([svc("web", .offline)]), after: webBack.memory).events.count == 1, "alerts: a service that recovers and fails again is announced again")
+check(judge(look([svc("web", .starting)]), after: baseline.memory).events.isEmpty, "alerts: a service that is starting isn't down")
+check(judge(look([svc("web", .unknown)]), after: baseline.memory).events.isEmpty
+      && judge(look([svc("web", .offline)]), after: judge(look([svc("web", .unknown)]), after: baseline.memory).memory).events.count == 1,
+      "alerts: a status that can't be told keeps what was known")
+let dashboardOnly = judge(look([svc("jobs", .online, counts: false)]), after: nil)
+check(judge(look([svc("jobs", .offline, counts: false)]), after: dashboardOnly.memory).events.isEmpty, "alerts: a service set to dashboard only is left out")
+check(judge(look([svc("new", .offline)]), after: baseline.memory).events.isEmpty, "alerts: a service seen for the first time sets its baseline")
+var noServiceAlerts = AlertSettings(); noServiceAlerts.serviceDown = false
+let silenced = judge(look([svc("web", .offline)]), after: baseline.memory, noServiceAlerts)
+check(silenced.events.isEmpty && silenced.memory.services["web"] == .offline, "alerts: a switched-off alert says nothing, and still remembers")
+check(judge(look([svc("web", .offline)]), after: silenced.memory).events.isEmpty, "alerts: turning it on later doesn't announce what was already wrong")
+
+let disksBase = judge(look(nil, [drive(.sunny)]), after: nil)
+let cloudy = judge(look(nil, [drive(.cloudy)]), after: disksBase.memory)
+check(cloudy.events.map(\.key) == ["disk-Drive · 1000"], "alerts: a drive going from sunny to cloudy is announced")
+check(cloudy.events.first?.message == "Drive is filling up: 400 bytes used of 1.0 KB (40%).", "alerts: says how full the drive is")
+check(judge(look(nil, [drive(.cloudy)]), after: cloudy.memory).events.isEmpty, "alerts: a drive that stays cloudy is announced once")
+let stormy = judge(look(nil, [drive(.stormy)]), after: cloudy.memory)
+check(stormy.events.count == 1 && stormy.events[0].message.hasPrefix("Drive is almost full"), "alerts: cloudy to stormy is a new threshold")
+check(judge(look(nil, [drive(.stormy)]), after: disksBase.memory).events.count == 1, "alerts: sunny straight to stormy is announced")
+let eased = judge(look(nil, [drive(.cloudy)]), after: stormy.memory)
+check(eased.events.isEmpty && judge(look(nil, [drive(.stormy)]), after: eased.memory).events.count == 1, "alerts: easing off isn't announced, but getting worse again is")
+check(judge(look(nil, [drive(.stormy, tracked: false)]), after: disksBase.memory).events.isEmpty, "alerts: a drive that isn't tracked is left out")
+check(judge(look(nil, [drive(nil)]), after: cloudy.memory).memory.zones["Drive · 1000"] == .cloudy, "alerts: a drive whose use can't be read keeps its last zone")
+var noDiskAlerts = AlertSettings(); noDiskAlerts.diskThreshold = false
+check(judge(look(nil, [drive(.stormy)]), after: disksBase.memory, noDiskAlerts).events.isEmpty, "alerts: the disk alert can be switched off")
+
+let working = judge(look([svc("web", .online)]), after: nil)
+let gone = judge(look(reach: .unreachable("The server didn't answer in time.")), after: working.memory)
+check(gone.events.count == 1 && gone.events[0].message == "Can't reach the server. The server didn't answer in time.", "alerts: a server that stops answering is announced")
+check(judge(look(reach: .unreachable("x")), after: gone.memory).events.isEmpty, "alerts: and only once while it stays away")
+check(gone.memory.services["web"] == .online, "alerts: what was known about its services is kept while it is away")
+let wentDownWhileAway = judge(look([svc("web", .offline)]), after: gone.memory)
+check(wentDownWhileAway.events.map(\.key) == ["service-web"], "alerts: a service that went down while the server was away is announced when it is back")
+check(judge(look(reach: .unreachable("x")), after: judge(look([svc("web", .online)]), after: gone.memory).memory).events.count == 1, "alerts: a server that comes back and goes away again is announced again")
+check(judge(look(reach: .unreachable("x")), after: nil).events.isEmpty, "alerts: a server that was never reached says nothing")
+let blip = judge(look(reach: .unreachable("x")), after: working.memory, failuresNeeded: 3)
+let blip2 = judge(look(reach: .unreachable("x")), after: blip.memory, failuresNeeded: 3)
+let blip3 = judge(look(reach: .unreachable("x")), after: blip2.memory, failuresNeeded: 3)
+check(blip.events.isEmpty && blip2.events.isEmpty && blip3.events.count == 1, "alerts: while the app is open, a few failed looks in a row are needed")
+check(judge(look([svc("web", .online)]), after: blip2.memory, failuresNeeded: 3).memory.failures == 0, "alerts: a look that works forgets the failures")
+check(judge(look(reach: .signInRequired), after: working.memory).events.first?.message == "The server needs you to sign in again.", "alerts: a refused login is announced")
+check(judge(look(reach: .certificate), after: working.memory).events.first?.message == "The server's certificate needs your approval.", "alerts: a certificate that needs approval is announced")
+var noConnectionAlerts = AlertSettings(); noConnectionAlerts.unreachable = false
+check(judge(look(reach: .unreachable("x")), after: working.memory, noConnectionAlerts).events.isEmpty, "alerts: the connection alert can be switched off")
+
+check(decode(AlertSettings.self, #"{"serviceDown":false}"#) == { var s = AlertSettings(); s.serviceDown = false; return s }(), "alerts: a saved setting is read, and ones it lacks are on")
+check(AlertSettings().anyOn && { var s = AlertSettings(); s.serviceDown = false; s.diskThreshold = false; s.unreachable = false; return !s.anyOn }(), "alerts: knows when every alert is off")
+let remembered = decode(AlertMemory.self, encoded(stormy.memory))
+check(remembered == stormy.memory, "alerts: what is remembered survives being saved")
+
 // MARK: - A real server
 
 guard let fixture = ProcessInfo.processInfo.environment["IOS_TEST_SERVER"] else {

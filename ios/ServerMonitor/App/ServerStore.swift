@@ -7,11 +7,16 @@ final class ServerStore {
     private(set) var servers: [ServerProfile] = []
     @ObservationIgnored private var models: [UUID: ServerModel] = [:]
     @ObservationIgnored private let file: URL
+    @ObservationIgnored private let alerts: AlertCenter?
 
-    init(file: URL = ServerStore.defaultFile) {
+    init(file: URL = ServerStore.defaultFile, alerts: AlertCenter? = nil) {
         self.file = file
+        self.alerts = alerts
         if let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode([ServerProfile].self, from: data) {
             servers = saved
+            // The app is woken in the background to look at the servers, often with the phone locked, so the list has to be
+            // readable then. (Earlier versions locked it away whenever the phone was locked.)
+            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: file.path)
         }
     }
 
@@ -22,13 +27,14 @@ final class ServerStore {
     }
 
     private func save() {
-        if let data = try? JSONEncoder().encode(servers) { try? data.write(to: file, options: [.atomic, .completeFileProtection]) }
+        if let data = try? JSONEncoder().encode(servers) { try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     }
 
     func model(for id: UUID) -> ServerModel? {
         if let model = models[id] { return model }
         guard let profile = servers.first(where: { $0.id == id }) else { return nil }
         let model = ServerModel(profile: profile)
+        model.alerts = alerts
         models[id] = model
         return model
     }
@@ -48,6 +54,7 @@ final class ServerStore {
         if old.url != profile.url {
             models[profile.id]?.close() // a different address is a different server: start again
             models[profile.id] = nil
+            alerts?.forget(profile.id)
         } else {
             models[profile.id]?.apply(profile)
             if password?.isEmpty == false { models[profile.id]?.credentialsChanged() }
@@ -58,9 +65,18 @@ final class ServerStore {
     func remove(_ id: UUID) {
         models[id]?.close()
         models[id] = nil
+        alerts?.forget(id)
         Keychain.deletePassword(for: id)
         servers.removeAll { $0.id == id }
         save()
+    }
+
+    /// Looks at every server at once, as the app does when iOS wakes it in the background.
+    func refreshAll() async {
+        let models = servers.compactMap { model(for: $0.id) }
+        await withTaskGroup(of: Void.self) { group in
+            for model in models { group.addTask { await model.refreshSummary() } }
+        }
     }
 
     func move(from: IndexSet, to: Int) {

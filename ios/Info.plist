@@ -14,6 +14,15 @@
     <key>NSAllowsArbitraryLoads</key>
     <true/>
   </dict>
+  <!-- iOS wakes the app now and then, when it chooses to, to look at the servers and send notifications (AlertCenter.swift). -->
+  <key>UIBackgroundModes</key>
+  <array>
+    <string>fetch</string>
+  </array>
+  <key>BGTaskSchedulerPermittedIdentifiers</key>
+  <array>
+    <string>local.ServerMonitor.ios.refresh</string>
+  </array>
   <!-- Only the HTTPS iOS itself provides, which is exempt from export compliance. -->
   <key>ITSAppUsesNonExemptEncryption</key>
   <false/>
