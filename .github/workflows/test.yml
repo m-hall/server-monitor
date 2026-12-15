@@ -57,3 +57,7 @@ jobs:
 
       - name: macOS app logic tests
         run: npm run test:macos
+
+      # Also starts a real server (Node) on a temporary folder and drives it through the app's network code.
+      - name: iOS app logic tests
+        run: npm run test:ios

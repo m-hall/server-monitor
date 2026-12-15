@@ -113,6 +113,53 @@ Notes:
 - `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
   `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
 
+## iOS app (a client for one or many servers)
+
+`ios/` holds an iPhone and iPad app that watches and controls servers from your pocket. It isn't a server: it runs
+nothing itself, and talks to the same HTTPS API the web dashboard uses, so it needs no changes on the Mac and works with
+any Server Monitor 1.2 or newer. It does everything the dashboard does, and you can add as many servers as you like.
+
+- **Servers.** The first screen lists your servers, each with a coloured dot and a line such as "3 online · 1 offline",
+  worked out the same way as the menu bar icon (services set to dashboard only are left out, tracked drives count). Add,
+  edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and poll rate.
+- **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
+  editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
+- **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
+- **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's **Limits** and tracking.
+- **Settings and login.** The poll rates, and **Change Login** (the account page). Both follow what the server allows:
+  with `server.allowConfigEdit` off the app is read-only for services and settings, and `server.killScope` decides which
+  quit buttons show.
+
+**Signing in.** The app asks for the username and password once per server and keeps the password in the iOS Keychain
+(this device only, while it is unlocked). It signs in again by itself when a session ends. **Sign Out** forgets the
+password on the device. Each server's session is separate, so being signed in to several is no problem.
+
+**The certificate.** A server using the certificate it made for itself (the default) is one iOS doesn't know, so, as
+with SSH, the app shows the certificate's SHA-256 fingerprint the first time and asks whether it is the one on your Mac:
+
+```sh
+openssl x509 -noout -fingerprint -sha256 -in "$HOME/Library/Application Support/Server Monitor/data/tls/cert.pem"
+```
+
+If you trust it, the app remembers *that one certificate* for that server (nothing else on the device is affected) and
+refuses the connection if it ever changes, telling you so; you can look at the new fingerprint and trust it, which is what
+you want after resetting the server. A server with a real certificate (Let's Encrypt, `tailscale cert`) needs none of this.
+Servers are HTTPS only, on port 8443 unless the address says otherwise. To reach a Mac away from home, use a VPN such as
+Tailscale (see "Remote access and HTTPS"). The first time the app talks to a Mac on your network, iOS asks to allow Local
+Network access.
+
+**Building it.** Open `ios/ServerMonitor.xcodeproj` in Xcode (16 or later), pick your team under Signing & Capabilities
+(the bundle identifier is `local.ServerMonitor.ios`; change it if Xcode says it's taken), and run it on a simulator or
+your device. It needs iOS 17. The sources are plain SwiftUI with no packages. `ServerMonitor/Core` is everything that
+isn't a screen: the wire types (`API.swift`, the Swift side of `src/api.ts`), the network client, certificate handling,
+wording and form validation. It uses only Foundation, so the tests build it on the Mac:
+
+```sh
+npm run test:ios      # logic tests, plus the client against a real server it starts for the purpose
+```
+
+The app icon is `ios/make-icon.swift`'s drawing of the same rack as the Mac icon, committed as a PNG.
+
 ## Releases (DMG)
 
 `npm run app:dmg` builds `dist/Server-Monitor-<version>-<arch>.dmg` (and a `.sha256` next to it) from the app: open it
@@ -396,9 +443,10 @@ services are set up.
 npm test            # server, API, UI-independent logic, control socket, the updater (it builds real disk images)
 npm run typecheck   # TypeScript, for the server and for the dashboard's scripts (needs `npm install` once)
 npm run test:macos  # Swift logic (status summary, setup URLs and token, certificate trust checks)
+npm run test:ios    # the iOS app's logic, and its network code against a real server
 ```
 
-GitHub runs both on every push to `main` (Actions → **Tests**), and you can run it by hand from the same page. A push
+GitHub runs all of these on every push to `main` (Actions → **Tests**), and you can run it by hand from the same page. A push
 that only changes Markdown files skips it, and a newer push cancels an older run that's still going. They run on a
 macOS runner because the process and certificate code is macOS-specific, and macOS minutes are billed at 10× on
 private repositories.

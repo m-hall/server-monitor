@@ -1,0 +1,347 @@
+import Foundation
+
+// Tests for ServerMonitor/Core. Run with ios/test.sh. The first half is pure logic. The second half talks to a real
+// server (Tests/fixture-server.ts, started by test.sh) and only runs when IOS_TEST_SERVER is set.
+
+var failures = 0
+func check(_ condition: @autoclosure () -> Bool, _ message: String) {
+    if condition() { print("PASS  \(message)") } else { print("FAIL  \(message)"); failures += 1 }
+}
+func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? { try? JSONDecoder().decode(T.self, from: Data(json.utf8)) }
+func encoded<T: Encodable>(_ value: T) -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    return String(decoding: (try? encoder.encode(value)) ?? Data(), as: UTF8.self)
+}
+
+func service(_ status: ServiceStatus, counts: Bool = true) -> AppStatus {
+    AppStatus(id: status.rawValue, name: status.rawValue, description: "", affectsStatus: counts, status: status, detail: "", canStart: true,
+              canQuit: true, processes: [], lastStart: nil, checkedAt: 0)
+}
+func drive(_ zone: SpaceZone?, tracked: Bool = true) -> DiskDriveStatus {
+    DiskDriveStatus(id: "disk0", name: "Drive", sizeBytes: 1000, internal: true, solidState: true, protocol: "USB", key: "Drive · 1000",
+                    usedBytes: zone == nil ? nil : 400, usedUnknown: 0, checkedAt: 0, volumes: [], limits: .standard, customLimits: false,
+                    tracked: tracked, zone: zone, cloudyFromBytes: 800, stormyFromBytes: 950)
+}
+
+// MARK: - Wire format
+
+let appJSON = #"""
+{"id":"web","name":"Web","check":{"type":"http","url":"http://127.0.0.1:3000/health","expectStatus":200,"insecure":true},
+ "process":{"name":"node"},"start":"npm start","cwd":"/srv/web","startGraceSeconds":45,"affectsStatus":false}
+"""#
+let app = decode(StoredApp.self, appJSON)
+check(app?.check.type == .http && app?.check.expectStatus == 200 && app?.check.insecure == true, "decodes a stored service's check")
+check(app?.process?.name == "node" && app?.startGraceSeconds == 45 && app?.affectsStatus == false, "decodes the rest of a stored service")
+check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"},"startGraceSeconds":2.5}"#)?.startGraceSeconds == 3,
+      "a fractional grace period from a hand-edited config.json still loads")
+check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"}}"#)?.affectsStatus == nil, "optional fields may be missing")
+let minimal = StoredApp(id: "a", name: "A", check: StoredCheck(type: .port, port: 80))
+check(encoded(minimal) == #"{"check":{"port":80,"type":"port"},"id":"a","name":"A"}"#, "a service is sent without the fields it doesn't have")
+
+let statusJSON = #"""
+{"apps":[{"id":"a","name":"A","description":"","affectsStatus":true,"status":"online","detail":"1 process","canStart":false,"canQuit":true,
+ "processes":[{"pid":9,"name":"node","stat":"S","flags":[],"cpu":1.5,"rssKb":2048,"etime":"01:02","started":"Mon Dec 14 10:00:00 2026"}],
+ "lastStart":{"at":1,"failed":true,"message":"exit 1"},"checkedAt":1765000000000},
+ {"id":"b","name":"B","description":"","affectsStatus":true,"status":"from-the-future","detail":"","canStart":true,"canQuit":false,"processes":[],"lastStart":null,"checkedAt":1}],
+ "pollSeconds":5}
+"""#
+let statuses = decode(AppsResponse.self, statusJSON)
+check(statuses?.apps.count == 2 && statuses?.apps[0].processes[0].rssKb == 2048 && statuses?.pollSeconds == 5, "decodes the service statuses")
+check(statuses?.apps[0].lastStart?.failed == true && statuses?.apps[1].lastStart == nil, "decodes a last start, and a null one")
+check(statuses?.apps[1].status == .unknown, "a status from a newer server shows as unknown")
+check(decode(Features.self, #"{"killScope":"sometimes","canEdit":true}"#)?.killScope == .off, "a kill scope this app doesn't know is treated as off")
+
+let driveJSON = #"""
+{"id":"disk0","name":"APPLE SSD","sizeBytes":2001111162880,"internal":true,"solidState":true,"protocol":"Apple Fabric","key":"APPLE SSD · 2001111162880",
+ "usedBytes":823700000000,"usedUnknown":1,"checkedAt":1765000000000,
+ "volumes":[{"id":"disk1s1","name":"Data","kind":"APFS","mounted":true,"mountPoint":"/System/Volumes/Data","sizeBytes":1990000000000,"usedBytes":800000000000,"freeBytes":1100000000000,"shared":true,"system":false},
+            {"id":"disk1s3","name":"Recovery","kind":"APFS","mounted":false,"mountPoint":null,"sizeBytes":1990000000000,"usedBytes":null,"freeBytes":null,"shared":true,"system":true}],
+ "limits":{"cloudy":{"percent":80},"stormy":{"bytes":1900000000000}},"customLimits":true,"tracked":true,"zone":"cloudy",
+ "cloudyFromBytes":1600888930304,"stormyFromBytes":1900000000000}
+"""#
+let decodedDrive = decode(DiskDriveStatus.self, driveJSON)
+check(decodedDrive?.sizeBytes == 2_001_111_162_880 && decodedDrive?.volumes[1].usedBytes == nil && decodedDrive?.volumes[1].mountPoint == nil, "decodes a drive (sizes past 32 bits, unmounted volumes)")
+check(decodedDrive?.limits.cloudy == .percent(80) && decodedDrive?.limits.stormy == .bytes(1_900_000_000_000) && decodedDrive?.zone == .cloudy, "decodes both kinds of level, and the zone")
+check(encoded(DiskLimits(cloudy: .percent(70), stormy: .bytes(5))) == #"{"cloudy":{"percent":70},"stormy":{"bytes":5}}"#, "levels are sent as the server wants them")
+check(decode(SpaceLevel.self, #"{"both":1}"#) == nil, "a level with neither percent nor bytes is refused")
+
+// MARK: - Wording
+
+check(Format.bytes(Int64(512)) == "512 bytes", "bytes: small")
+check(Format.bytes(Int64(1500)) == "1.5 KB", "bytes: one decimal below 100")
+check(Format.bytes(Int64(823_700_000_000)) == "824 GB", "bytes: whole numbers from 100 up (as the web page rounds)")
+check(Format.bytes(Int64(2_001_111_162_880)) == "2.0 TB", "bytes: terabytes, counted in thousands")
+check(Format.memory(kb: 2048) == "2 MB" && Format.memory(kb: 3 * 1024 * 1024) == "3.0 GB", "memory: MB, then GB")
+check(Format.uptime("00:42") == "42s" && Format.uptime("03:07") == "3m 7s", "uptime: minutes and seconds")
+check(Format.uptime("02:03:04") == "2h 3m" && Format.uptime("3-04:05:06") == "3d 4h", "uptime: hours, and days")
+check(Format.uptime("garbage") == "garbage", "uptime: what can't be read is shown as it came")
+check(Format.state(flags: ["stopped"], stat: "T") == "stopped" && Format.state(flags: [], stat: "S+") == "sleeping" && Format.state(flags: [], stat: "Z") == "Z", "state label")
+check(Format.slug("My Web App!") == "my-web-app" && Format.slug("  ") == "service" && Format.slug(String(repeating: "a", count: 60)).count == 40, "slug")
+check(Format.uniqueID("web", taken: ["web", "web-2"]) == "web-3" && Format.uniqueID("db", taken: ["web"]) == "db", "unique id")
+check(Format.shellQuote("it's") == "'it'\\''s'", "shell quoting")
+check(Format.appBundle(in: "/Applications/Foo Bar.app/Contents/MacOS/Foo --x") == "/Applications/Foo Bar.app" && Format.appBundle(in: "/usr/bin/node x.js") == nil, "app bundle in a command")
+
+let running = ProcessRow(pid: 4, name: "Foo", stat: "S", flags: [], cpu: 0, rssKb: 0, etime: "00:10", started: "x", ppid: 1, user: "mia", mine: true,
+                        command: "/Applications/Foo.app/Contents/MacOS/Foo", ports: [], monitoredBy: [], killable: true, protectedReason: nil)
+let fromApp = Format.monitoringDraft(for: running, taken: [])
+check(fromApp.check.type == .process && fromApp.check.name == "Foo" && fromApp.start == "open -a '/Applications/Foo.app'" && fromApp.process == nil, "monitor a running app: a process check, started with open -a")
+var listening = running
+listening.ports = [3000, 3001]
+listening.command = "node server.js"
+let fromServer = Format.monitoringDraft(for: listening, taken: ["foo"])
+check(fromServer.check.type == .port && fromServer.check.port == 3000 && fromServer.process?.name == "Foo" && fromServer.start == "node server.js" && fromServer.id == "foo-2",
+      "monitor a listening process: a port check, watching the process")
+
+// MARK: - Health
+
+check(Summary.health(services: [], disks: []) == .none, "no services: no dot")
+check(Summary.health(services: [service(.online), service(.online)], disks: []) == .ok, "all online: ok")
+check(Summary.health(services: [service(.online), service(.offline)], disks: []) == .warning, "one offline: warning")
+check(Summary.health(services: [service(.offline), service(.unresponsive)], disks: []) == .problem, "unresponsive beats offline")
+check(Summary.health(services: [service(.online), service(.unknown)], disks: []) == .unknown, "unknown alone: unknown")
+check(Summary.health(services: [service(.offline, counts: false)], disks: []) == .none, "a dashboard-only service doesn't count")
+check(Summary.health(services: [service(.online)], disks: [drive(.stormy)]) == .problem, "a stormy tracked drive is a problem")
+check(Summary.health(services: [service(.online)], disks: [drive(.cloudy)]) == .warning, "a cloudy tracked drive is a warning")
+check(Summary.health(services: [service(.online)], disks: [drive(.stormy, tracked: false)]) == .ok, "an untracked drive doesn't count")
+check(Summary.health(services: [service(.online)], disks: [drive(nil)]) == .unknown, "a drive whose use isn't known: unknown")
+check(Summary.headline(services: [], disks: []) == "No services yet", "headline: empty")
+check(Summary.headline(services: [service(.online), service(.online), service(.unresponsive)], disks: []) == "2 online · 1 unresponsive", "headline: counts in a fixed order")
+check(Summary.headline(services: [service(.online)], disks: [drive(.stormy), drive(.sunny)]) == "1 online · 1 disk sunny · 1 disk stormy", "headline: then the drives")
+check(Summary.headline(services: [service(.offline, counts: false)], disks: []) == "Nothing counts toward the status", "headline: only dashboard-only services")
+
+// MARK: - Addresses and certificates
+
+func url(_ text: String) -> String? { try? ServerAddress.parse(text).absoluteString }
+check(url("mac-mini.local") == "https://mac-mini.local:8443", "address: a bare host gets https and the default port")
+check(url("  192.168.1.20:9000 ") == "https://192.168.1.20:9000", "address: a port is kept, spaces are not")
+check(url("https://Nas.Example.com/dashboard?x=1") == "https://nas.example.com:8443", "address: the path and query are dropped, the host lower-cased")
+check(url("https://example.com:443") == "https://example.com:443", "address: an explicit 443 is kept")
+check(url("http://mac.local") == nil, "address: plain http is refused")
+check(url("") == nil && url("ftp://x") == nil && url("https://") == nil && url("host:99999") == nil, "address: nonsense is refused")
+check(url("[fe80::1]:8443") == "https://[fe80::1]:8443", "address: an IPv6 address")
+check(ServerAddress.display(URL(string: "https://[fe80::1]:8443")!) == "[fe80::1]:8443" && ServerAddress.display(URL(string: "https://mac.local:8443")!) == "mac.local:8443", "address: as shown under a name")
+let profile = ServerProfile(name: " ", url: URL(string: "https://mac.local:8443")!, username: "mia")
+check(profile.displayName == "mac.local", "a server without a name is shown by its host")
+check((try? JSONDecoder().decode(ServerProfile.self, from: JSONEncoder().encode(profile))) == profile, "a server profile survives being saved")
+
+let digest = Fingerprint.sha256(of: Data("abc".utf8))
+check(digest == "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", "fingerprint: SHA-256 as upper-case hex")
+check(Fingerprint.display("AABBCC") == "AA:BB:CC", "fingerprint: shown with colons")
+check(Fingerprint.normalize("aa:bb cc") == "AABBCC", "fingerprint: written any way, compared the same")
+check(TrustPolicy.decide(systemTrusts: true, presented: "AA", pinned: nil) == .accept, "trust: a certificate the system trusts is accepted")
+check(TrustPolicy.decide(systemTrusts: false, presented: "AA", pinned: nil) == .reject, "trust: an unknown certificate is refused")
+check(TrustPolicy.decide(systemTrusts: false, presented: "AA", pinned: "aa") == .accept, "trust: the pinned certificate is accepted")
+check(TrustPolicy.decide(systemTrusts: false, presented: "BB", pinned: "AA") == .reject, "trust: a different certificate than the pinned one is refused")
+
+// MARK: - Forms
+
+var draft = ServiceDraft()
+draft.name = "My App"
+draft.nameChanged(taken: [])
+check(draft.id == "my-app", "service form: the id follows the name")
+draft.id = "custom"
+draft.idEdited = true
+draft.name = "Other"
+draft.nameChanged(taken: [])
+check(draft.id == "custom", "service form: an id typed by hand stays")
+draft.checkMatchValue = "node"
+check((try? draft.build())?.check == StoredCheck(type: .process, name: "node"), "service form: a process check by name")
+draft.checkMatchBy = .pattern
+check((try? draft.build())?.check == StoredCheck(type: .process, pattern: "node"), "service form: a process check by command line")
+draft.checkMatchValue = " "
+check((try? draft.build()) == nil, "service form: a process check needs something to look for")
+
+var portDraft = ServiceDraft()
+portDraft.name = "DB"; portDraft.id = "db"; portDraft.checkType = .port; portDraft.port = "5432"; portDraft.procMatchValue = "postgres"
+let portApp = try? portDraft.build()
+check(portApp?.check == StoredCheck(type: .port, port: 5432) && portApp?.process == Matcher(name: "postgres") && portApp?.startGraceSeconds == 30, "service form: a port check, with a process to watch")
+portDraft.port = "70000"
+check((try? portDraft.build()) == nil, "service form: a port out of range")
+portDraft.port = "abc"
+check((try? portDraft.build()) == nil, "service form: a port that isn't a number")
+
+var urlDraft = ServiceDraft()
+urlDraft.name = "Web"; urlDraft.id = "web"; urlDraft.checkType = .http; urlDraft.url = "http://127.0.0.1:3000/health"; urlDraft.expectStatus = "204"; urlDraft.insecure = true
+check((try? urlDraft.build())?.check == StoredCheck(type: .http, url: "http://127.0.0.1:3000/health", expectStatus: 204, insecure: true), "service form: a URL check")
+urlDraft.url = "ftp://x"
+check((try? urlDraft.build()) == nil, "service form: only http and https addresses")
+urlDraft.url = "http://x"; urlDraft.expectStatus = "99"
+check((try? urlDraft.build()) == nil, "service form: a status out of range")
+urlDraft.expectStatus = ""; urlDraft.startGraceSeconds = "4000"
+check((try? urlDraft.build()) == nil, "service form: a grace period out of range")
+urlDraft.startGraceSeconds = "0"
+check((try? urlDraft.build())?.startGraceSeconds == 0, "service form: a grace period of zero")
+
+var badID = ServiceDraft()
+badID.name = "X"; badID.checkMatchValue = "x"
+for id in ["", "Upper", "-dash", "has space", String(repeating: "a", count: 65)] { badID.id = id; check((try? badID.build()) == nil, "service form: id \"\(id.prefix(12))\" is refused") }
+badID.id = "ok_1-b"
+check((try? badID.build()) != nil, "service form: a good id")
+badID.name = "  "
+check((try? badID.build()) == nil, "service form: a name is needed")
+
+let roundTrip = ServiceDraft(app: app!)
+check((try? roundTrip.build()) == app, "service form: an existing service survives opening and saving")
+check(ServiceDraft(app: StoredApp(id: "p", name: "P", check: StoredCheck(type: .port, host: "127.0.0.1", port: 1))).host == "", "service form: the default host is left blank")
+
+check(LevelDraft(level: .percent(80)).value == "80" && LevelDraft(level: .percent(92.5)).value == "92.5", "level: a percentage as typed")
+check(LevelDraft(level: .bytes(1_800_000_000_000)).value == "1.8" && LevelDraft(level: .bytes(1_800_000_000_000)).unit == .terabytes, "level: terabytes")
+check(LevelDraft(level: .bytes(250_000_000_000)).value == "250" && LevelDraft(level: .bytes(250_000_000_000)).unit == .gigabytes, "level: gigabytes")
+check((try? LevelDraft(value: "1,5", unit: .terabytes).build("x")) == .bytes(1_500_000_000_000), "level: a comma for the decimal point")
+check((try? LevelDraft(value: "0", unit: .percent).build("x")) == nil && (try? LevelDraft(value: "101", unit: .percent).build("x")) == nil && (try? LevelDraft(value: "", unit: .percent).build("x")) == nil, "level: percentages from above 0 to 100")
+check(DiskLimits(cloudy: .percent(90), stormy: .percent(80)).orderProblem(driveBytes: 1000) != nil, "limits: stormy must be above cloudy")
+check(DiskLimits(cloudy: .percent(80), stormy: .bytes(900)).orderProblem(driveBytes: 1000) == nil && DiskLimits(cloudy: .percent(80), stormy: .bytes(700)).orderProblem(driveBytes: 1000) != nil, "limits: a percentage against an amount is compared on this drive")
+var limitsDraft = LimitsDraft(drive: drive(.sunny))
+check((try? limitsDraft.build(driveBytes: 1000)) == .standard, "limits: the defaults, as the form shows them")
+limitsDraft.stormy = LevelDraft(value: "10", unit: .percent)
+check((try? limitsDraft.build(driveBytes: 1000)) == nil, "limits: the form refuses levels in the wrong order")
+
+check((try? PollingDraft(Polling(dashboardSeconds: 5, menuBarSeconds: 3)).build()) == Polling(dashboardSeconds: 5, menuBarSeconds: 3), "polling: as shown")
+check((try? PollingDraft(Polling(dashboardSeconds: 0, menuBarSeconds: 3)).build()) == nil && (try? PollingDraft(Polling(dashboardSeconds: 5, menuBarSeconds: 4000)).build()) == nil, "polling: 1 to 3600 seconds")
+var login = LoginChangeDraft(username: "mia", current: "old", password: "a-long-new-password", confirm: "a-long-new-password")
+check((try? login.validate()) != nil, "login: a good change")
+login.password = "short"; login.confirm = "short"
+check((try? login.validate()) == nil, "login: the new password needs 12 characters")
+login.password = "a-long-new-password"; login.confirm = "another-long-password"
+check((try? login.validate()) == nil, "login: the two new passwords must match")
+login.confirm = login.password; login.username = "  "
+check((try? login.validate()) == nil, "login: a username is needed")
+
+// MARK: - A real server
+
+guard let fixture = ProcessInfo.processInfo.environment["IOS_TEST_SERVER"] else {
+    print(failures == 0 ? "\nAll logic tests passed. (Set up by ios/test.sh: the tests against a real server were skipped.)" : "\n\(failures) FAILED")
+    exit(failures == 0 ? 0 : 1)
+}
+
+struct Fixture: Decodable { var port: Int; var fingerprint: String; var username: String; var password: String }
+let server = try! JSONDecoder().decode(Fixture.self, from: Data(fixture.utf8))
+let base = URL(string: "https://127.0.0.1:\(server.port)")!
+
+func connect(pin: String? = server.fingerprint, password: String = server.password) -> ServerClient {
+    ServerClient(baseURL: base, pinnedFingerprint: pin, credentials: { Credentials(username: server.username, password: password) })
+}
+
+func failure<T>(_ work: () async throws -> T) async -> ServerError? {
+    do { _ = try await work(); return nil } catch { return error as? ServerError }
+}
+
+// the certificate
+if case .certificate(let issue)? = await failure({ try await connect(pin: nil).signIn() }) {
+    check(issue.fingerprint == server.fingerprint && issue.replaced == nil, "server: an unknown self-signed certificate is refused, with its fingerprint")
+} else { check(false, "server: an unknown self-signed certificate is refused, with its fingerprint") }
+if case .certificate(let issue)? = await failure({ try await connect(pin: "AA" + String(repeating: "00", count: 31)).signIn() }) {
+    check(issue.fingerprint == server.fingerprint && issue.replaced != nil, "server: a certificate other than the pinned one is refused, and says what was trusted")
+} else { check(false, "server: a certificate other than the pinned one is refused") }
+
+// signing in
+let client = connect()
+let login1 = try? await client.signIn()
+check(login1?.username == server.username && login1?.features == Features(killScope: .any, canEdit: true), "server: signs in with the pinned certificate, and learns what it may do")
+if case .wrongLogin(let message)? = await failure({ try await connect(password: "not the password").signIn() }) {
+    check(message.contains("Invalid"), "server: a wrong password is reported as one")
+} else { check(false, "server: a wrong password is reported as one") }
+let lazy = connect()
+let lazyApps = try? await lazy.apps()
+check(lazyApps?.apps.isEmpty == false, "server: a request signs in by itself when it has to")
+
+// reading
+let apps = try? await client.apps()
+check(apps?.pollSeconds == 5 && apps?.apps.map(\.id) == ["always-on", "idle-port", "dashboard-only"], "server: lists the services, and says how often to ask again")
+check(apps?.apps.first?.status == .online && apps?.apps[1].status == .offline && apps?.apps[1].canStart == true, "server: statuses, and what can be started")
+check(apps?.apps[2].affectsStatus == false, "server: a service can be dashboard only")
+let config = try? await client.config()
+check(config?.apps.count == 3 && config?.polling == .standard && config?.canEdit == true, "server: the stored services and poll rates")
+let myProcesses = (try? await client.processes(all: false)) ?? []
+check(!myProcesses.isEmpty && myProcesses.allSatisfy(\.mine), "server: lists my processes")
+check(myProcesses.contains { $0.monitoredBy.contains("always-on") }, "server: says which processes a service watches")
+let everyProcess = (try? await client.processes(all: true)) ?? []
+check(everyProcess.count >= myProcesses.count && everyProcess.contains { !$0.mine && !$0.killable }, "server: lists every process, and won't let another user's be quit")
+let disks = (try? await client.disks()) ?? []
+check(!disks.isEmpty && disks.allSatisfy { !$0.key.isEmpty }, "server: lists the drives")
+
+// changing services
+let sleeper = StoredApp(id: "sleeper", name: "Sleeper", description: "From the tests", check: StoredCheck(type: .port, port: 1), process: Matcher(pattern: "sleep 4242"),
+                        start: "sleep 4242", startGraceSeconds: 0, affectsStatus: true)
+let saved = try? await client.save(sleeper)
+check(saved?.id == "sleeper" && saved?.process == Matcher(pattern: "sleep 4242"), "server: saves a new service")
+var bad = sleeper
+bad.check = StoredCheck(type: .port, port: 70000)
+if case .http(let status, let message)? = await failure({ try await client.save(bad) }) {
+    check(status == 400 && message.contains("port"), "server: says what is wrong with a service it won't save")
+} else { check(false, "server: says what is wrong with a service it won't save") }
+try? await client.start("sleeper")
+var started: AppStatus?
+for _ in 0..<20 {
+    started = (try? await client.apps())?.apps.first { $0.id == "sleeper" }
+    if started?.processes.isEmpty == false { break }
+    try? await Task.sleep(for: .milliseconds(250))
+}
+check(started?.processes.isEmpty == false && started?.status == .unresponsive && started?.canQuit == true, "server: a started service shows its process, and can be quit")
+if let pid = started?.processes.first {
+    let died: Void? = try? await client.quitProcess(pid: pid.pid, started: "not when it started", force: false)
+    check(died == nil, "server: refuses to quit a process whose start time doesn't match (a reused pid)")
+}
+try? await client.quit("sleeper", force: false)
+var stopped = false
+for _ in 0..<20 {
+    let now = (try? await client.apps())?.apps.first { $0.id == "sleeper" }
+    if now?.processes.isEmpty == true { stopped = true; break }
+    try? await Task.sleep(for: .milliseconds(250))
+}
+check(stopped, "server: quits a service")
+try? await client.delete(appID: "sleeper")
+let afterDelete = try? await client.config()
+check(afterDelete?.apps.contains { $0.id == "sleeper" } == false, "server: deletes a service")
+if case .http(let status, _)? = await failure({ try await client.delete(appID: "sleeper") }) { check(status == 404, "server: deleting what isn't there is a 404") } else { check(false, "server: deleting what isn't there is a 404") }
+
+// settings
+let polled = try? await client.set(polling: Polling(dashboardSeconds: 7, menuBarSeconds: 9))
+let afterPolling = try? await client.apps()
+check(polled == Polling(dashboardSeconds: 7, menuBarSeconds: 9) && afterPolling?.pollSeconds == 7, "server: poll rates change at once")
+if case .http(let status, _)? = await failure({ try await client.set(polling: Polling(dashboardSeconds: 0, menuBarSeconds: 9)) }) { check(status == 400, "server: refuses a poll rate of zero") } else { check(false, "server: refuses a poll rate of zero") }
+_ = try? await client.set(polling: .standard)
+
+// drives
+if let first = disks.first {
+    try? await client.setDisk(key: first.key, limits: DiskLimits(cloudy: .percent(50), stormy: .bytes(first.sizeBytes / 10 * 9)), tracked: true)
+    let changed = (try? await client.disks())?.first { $0.key == first.key }
+    check(changed?.customLimits == true && changed?.tracked == true && changed?.limits.cloudy == .percent(50), "server: a drive's limits and tracking are saved")
+    if case .http(let status, let message)? = await failure({ try await client.setDisk(key: first.key, limits: DiskLimits(cloudy: .percent(90), stormy: .percent(80)), tracked: false) }) {
+        check(status == 400 && message.contains("stormy"), "server: refuses limits in the wrong order")
+    } else { check(false, "server: refuses limits in the wrong order") }
+    try? await client.setDisk(key: first.key, limits: nil, tracked: false)
+    let reset = (try? await client.disks())?.first { $0.key == first.key }
+    check(reset?.customLimits == false && reset?.tracked == false && reset?.limits == .standard, "server: a drive goes back to the defaults")
+    let again = try? await client.refreshDisk(first.id)
+    check(again?.id == first.id, "server: refreshes one drive")
+    if case .http(let status, _)? = await failure({ try await client.refreshDisk("disk99999") }) { check(status == 404, "server: a drive that isn't there is a 404") } else { check(false, "server: a drive that isn't there is a 404") }
+    let allAgain = try? await client.refreshDisks()
+    check(allAgain?.count == disks.count, "server: refreshes every drive")
+}
+
+// the login
+let other = connect()
+_ = try? await other.signIn()
+var change = LoginChangeDraft(username: server.username, current: "wrong", password: "a-different-long-password", confirm: "a-different-long-password")
+if case .http(_, let message)? = await failure({ try await client.changeLogin(change) }) {
+    check(message == "The current password is incorrect.", "server: a wrong current password is refused with the account page's words")
+} else { check(false, "server: a wrong current password is refused with the account page's words") }
+change.current = server.password
+let loginChanged: Void? = try? await client.changeLogin(change)
+check(loginChanged != nil, "server: changes the login")
+let stillIn = try? await client.apps()
+check(stillIn?.apps.isEmpty == false, "server: the device that changed the login stays signed in")
+if case .wrongLogin? = await failure({ try await other.apps() }) {
+    check(true, "server: another device is signed out, and its saved password is no longer good")
+} else { check(false, "server: another device is signed out, and its saved password is no longer good") }
+let newLogin = try? await connect(password: "a-different-long-password").signIn()
+check(newLogin?.username == server.username, "server: the new password works")
+
+await client.signOut()
+let signedIn = await client.isSignedIn
+check(signedIn == false, "server: signs out")
+
+print(failures == 0 ? "\nAll tests passed." : "\n\(failures) FAILED")
+exit(failures == 0 ? 0 : 1)

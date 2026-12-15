@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Xcode adds the rest (name, version, launch screen, orientations) from the build settings. -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Server Monitor connects to the Macs on your network that run the Server Monitor dashboard.</string>
+  <!-- Only the HTTPS iOS itself provides, which is exempt from export compliance. -->
+  <key>ITSAppUsesNonExemptEncryption</key>
+  <false/>
+</dict>
+</plist>

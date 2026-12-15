@@ -5,3 +5,6 @@ data/
 config.json
 .DS_Store
 dist/
+ios/build/
+*.xcuserstate
+xcuserdata/
