@@ -26,6 +26,7 @@ struct StatusResponse: Decodable, Equatable {
     let pollSeconds: Double?   // how often to ask again; set from the dashboard's Settings (nil from an older server)
     let apps: [Service]
     let disks: [Disk]?   // the tracked drives (nil from an older server)
+    let certificateNames: [String]?   // the extra names the certificate is made for (nil from an older server)
 }
 
 /// Overall health, which decides the colour of the dot on the menu bar icon.
@@ -35,6 +36,25 @@ enum Health: Equatable {
     case warning   // something is offline or still starting
     case problem   // something is unresponsive, or the server itself is down
     case unknown   // can't tell (server starting, or status unavailable)
+}
+
+enum CertificateNames {
+    /// The names typed in the certificate dialog: separated by commas, semicolons, spaces or lines, and forgiving about
+    /// what was pasted ("https://your.domain.com:8443/" is "your.domain.com"). No name appears twice. Whether each one
+    /// can go in a certificate is the server's to say.
+    static func parse(_ text: String) -> [String] {
+        var names: [String] = []
+        for piece in text.components(separatedBy: CharacterSet(charactersIn: ",; \n\t")) {
+            var name = piece
+            if let scheme = name.range(of: "://") { name = String(name[scheme.upperBound...]) }
+            if let slash = name.firstIndex(of: "/") { name = String(name[..<slash]) }
+            // "host:port", but not an IPv6 address, which has several colons
+            if name.filter({ $0 == ":" }).count == 1, let colon = name.firstIndex(of: ":") { name = String(name[..<colon]) }
+            if name.isEmpty || names.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { continue }
+            names.append(name)
+        }
+        return names
+    }
 }
 
 enum Summary {

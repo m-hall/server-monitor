@@ -269,6 +269,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if latest?.selfSigned == true, certificateTrusted == false {
             menu.addItem(item("Trust Dashboard Certificate…", #selector(trustCertificateFromMenu)))
         }
+        if latest?.selfSigned == true {
+            menu.addItem(item("Certificate for Your Domain…", #selector(changeCertificateNames)))
+        }
         menu.addItem(.separator())
 
         let loginItem = item("Open at Login", #selector(toggleLoginItem))
@@ -367,6 +370,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func changeLogin() { NSWorkspace.shared.open(Summary.accountURL(port: latest?.port ?? Paths.configuredPort)) }
 
     @objc private func trustCertificateFromMenu() { offerCertificateTrust(thenOpenSetup: false) }
+
+    /// Asks which domain names (or addresses) the dashboard is reached by, and has the server make its certificate
+    /// for them: the setting is saved now, and the server makes the new certificate when it restarts.
+    @objc private func changeCertificateNames() {
+        let current = latest?.certificateNames ?? []
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = current.joined(separator: ", ")
+        field.placeholderString = "your.domain.com"
+        let alert = NSAlert()
+        alert.messageText = "Make a certificate for your domain?"
+        alert.informativeText = "Server Monitor makes its own security certificate, which is valid for this Mac's name and addresses. "
+            + "To reach it by a domain name of your own, such as one that points at this Mac, enter the name here "
+            + "(several are fine, separated by commas). A new certificate that includes it is made when the server restarts.\n\n"
+            + "Browsers and the iPhone app ask you to trust the new certificate again."
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Create Certificate")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        NSApp.activate(ignoringOtherApps: true)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let names = CertificateNames.parse(field.stringValue)
+        if names == current { return }
+        let socket = Paths.socket.path
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let failure = ControlClient.setCertificateNames(names, socketPath: socket)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let failure { self.alert("Could not set the certificate's names", failure); return }
+                self.restartServer()
+            }
+        }
+    }
 
     @objc private func restartServer() {
         latest = nil

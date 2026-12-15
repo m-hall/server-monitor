@@ -113,3 +113,43 @@ test('a certificate you supply yourself is used as is', (t) => {
   assert.equal(creds.selfSigned, false);
   assert.equal(creds.cert.toString(), 'CERT');
 });
+
+// the point of server.tls.altNames: asking for your domain makes a certificate that is valid for it
+test('a name added later gets a new certificate; names it already has do not', (t) => {
+  const dir = tmpdir(t);
+  const realLog = console.log;
+  const logged: string[] = [];
+  console.log = (m: string) => logged.push(m);
+  let first!: ReturnType<typeof loadTlsCredentials>;
+  let again!: ReturnType<typeof loadTlsCredentials>;
+  let added!: ReturnType<typeof loadTlsCredentials>;
+  try {
+    first = loadTlsCredentials(empty, dir, {});
+    assert.equal(new crypto.X509Certificate(first.cert).checkHost('your.domain.com'), undefined);
+
+    added = loadTlsCredentials({ ...empty, altNames: ['Your.Domain.com', '10.0.0.5'] }, dir, {});
+    const cert = new crypto.X509Certificate(added.cert);
+    assert.equal(cert.checkHost('your.domain.com'), 'your.domain.com');
+    assert.equal(cert.checkIP('10.0.0.5'), '10.0.0.5');
+    assert.equal(cert.checkHost('localhost'), 'localhost', 'the usual names stay');
+    assert.ok(cert.checkPrivateKey(crypto.createPrivateKey(added.key)), 'the key was replaced with the certificate');
+    assert.equal(fs.statSync(path.join(dir, 'tls', 'key.pem')).mode & 0o777, 0o600);
+    assert.notEqual(added.cert.compare(first.cert), 0);
+    assert.ok(logged.some((m) => /now also for your\.domain\.com, 10\.0\.0\.5/.test(m)));
+
+    // asking again for the same names (or fewer, or ones that can't be used) leaves it alone
+    for (const names of [['your.domain.com', '10.0.0.5'], ['your.domain.com'], [], ['bad name', '']]) {
+      again = loadTlsCredentials({ ...empty, altNames: names }, dir, { openssl: '/nonexistent/openssl' });
+      assert.equal(again.cert.compare(added.cert), 0, JSON.stringify(names));
+    }
+  } finally { console.log = realLog; }
+});
+
+test('a certificate that cannot be read is left for the server to report, not replaced', (t) => {
+  const dir = tmpdir(t);
+  fs.mkdirSync(path.join(dir, 'tls'));
+  fs.writeFileSync(path.join(dir, 'tls', 'cert.pem'), 'not a certificate');
+  fs.writeFileSync(path.join(dir, 'tls', 'key.pem'), 'not a key');
+  const creds = loadTlsCredentials({ ...empty, altNames: ['your.domain.com'] }, dir, { openssl: '/nonexistent/openssl' });
+  assert.equal(creds.cert.toString(), 'not a certificate');
+});

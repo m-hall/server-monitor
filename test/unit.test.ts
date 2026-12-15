@@ -46,6 +46,27 @@ test('config rejects bad input', () => {
   assert.equal(normalize({ apps: [{ ...app, affectsStatus: false }] }).apps[0].affectsStatus, false);
 });
 
+test('ConfigStore keeps the certificate names, tidied, and refuses ones a certificate cannot hold', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-names-'));
+  try {
+    const file = path.join(dir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ server: { port: 9443, tls: { cert: 'c.pem', key: 'k.pem' } }, apps: [] }));
+    const store = new ConfigStore(file);
+    assert.deepEqual(store.setCertificateNames([' Your.Domain.com ', 'your.domain.com', '10.0.0.5']), ['your.domain.com', '10.0.0.5']);
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(saved.server, { port: 9443, tls: { cert: 'c.pem', key: 'k.pem', altNames: ['your.domain.com', '10.0.0.5'] } }); // the rest is left alone
+    assert.deepEqual(new ConfigStore(file).config.server.tls.altNames, ['your.domain.com', '10.0.0.5']);
+
+    for (const bad of [['not a host'], ['a/b'], [42], ['ok.example', ''], 'your.domain.com', null, Array.from({ length: 21 }, (_, i) => `h${i}.example`)]) {
+      assert.throws(() => store.setCertificateNames(bad), /config:/, JSON.stringify(bad));
+    }
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), saved); // refused means untouched
+
+    store.setCertificateNames([]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).server, { port: 9443, tls: { cert: 'c.pem', key: 'k.pem' } });
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('ConfigStore persists edits atomically and rejects invalid ones untouched', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
   const file = path.join(dir, 'config.json');

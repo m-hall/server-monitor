@@ -14,6 +14,20 @@ import type { DiskTable } from './disks.ts';
 import { describeDrive } from './limits.ts';
 
 const { version } = pkg;
+const MAX_BODY = 8 * 1024;
+
+function readBody(req: http.IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let text = '';
+    req.setEncoding('utf8');
+    req.on('data', (chunk: string) => {
+      text += chunk;
+      if (text.length > MAX_BODY) { reject(new Error('too large')); req.destroy(); }
+    });
+    req.on('end', () => resolve(text));
+    req.on('error', reject);
+  });
+}
 const DISKS_WAIT_MS = 1500;
 
 export interface ControlServer {
@@ -70,6 +84,7 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
           port: settings.port,
           selfSigned: tls.selfSigned,
           needsSetup: needsSetup(),
+          certificateNames: store.config.server.tls.altNames, // the names the menu bar app offers to edit
           pollSeconds: store.polling.menuBarSeconds, // changed from the dashboard; the menu bar app follows it
           apps: apps.map(({ id, name, status, detail, canStart }) => ({ id, name, status, detail, canStart })),
           disks: trackedDrives,
@@ -80,6 +95,18 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
         const result = await manager.start(m[1]);
         if (result.ok) console.log(`${new Date().toISOString()} start "${m[1]}" requested from the menu bar`);
         return send(res, result.code, result.ok ? { ok: true } : { error: result.error });
+      }
+      if (req.method === 'POST' && url.pathname === '/certificate-names') {
+        if (tls.selfSigned === false) return send(res, 409, { error: 'The dashboard uses a certificate you supplied (server.tls.cert), so there is nothing to make.' });
+        let body: unknown;
+        try { body = JSON.parse(await readBody(req)); } catch { return send(res, 400, { error: 'The names were not sent as JSON.' }); }
+        try {
+          const names = store.setCertificateNames((body as { names?: unknown } | null)?.names);
+          console.log(`${new Date().toISOString()} certificate names set from the menu bar: ${names.join(', ') || '(none)'}`);
+          return send(res, 200, { names });
+        } catch (err) {
+          return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });
+        }
       }
       return send(res, 404, { error: 'Not found' });
     } catch (err) {

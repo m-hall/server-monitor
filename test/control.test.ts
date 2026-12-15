@@ -32,7 +32,7 @@ const freePort = () =>
     });
   });
 
-function viaSocket(socketPath: string, method: string, urlPath: string) {
+function viaSocket(socketPath: string, method: string, urlPath: string, body?: string) {
   return new Promise<{ status: number; json: any }>((resolve, reject) => {
     const req = http.request({ socketPath, method, path: urlPath }, (res) => {
       let text = '';
@@ -40,7 +40,7 @@ function viaSocket(socketPath: string, method: string, urlPath: string) {
       res.on('end', () => resolve({ status: res.statusCode!, json: JSON.parse(text) }));
     });
     req.on('error', reject);
-    req.end();
+    req.end(body);
   });
 }
 
@@ -104,6 +104,25 @@ test('control socket reports status and starts services', async (t) => {
     state = (await viaSocket(socket, 'GET', '/status')).json.apps[0].status;
   }
   assert.equal(state, 'online');
+});
+
+test('the menu bar app can set the names for the certificate, and the next start makes it', async (t) => {
+  const { socket, dir } = await launch(t);
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.certificateNames, []);
+
+  const set = await viaSocket(socket, 'POST', '/certificate-names', JSON.stringify({ names: ['your.domain.com'] }));
+  assert.equal(set.status, 200);
+  assert.deepEqual(set.json.names, ['your.domain.com']);
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.certificateNames, ['your.domain.com']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).server.tls, { altNames: ['your.domain.com'] });
+
+  const bad = await viaSocket(socket, 'POST', '/certificate-names', JSON.stringify({ names: ['not a host'] }));
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /not a host name or an IP address/);
+  assert.doesNotMatch(bad.json.error, /^config:/);
+  assert.equal((await viaSocket(socket, 'POST', '/certificate-names', 'nonsense')).status, 400);
+  assert.equal((await viaSocket(socket, 'POST', '/certificate-names', JSON.stringify({}))).status, 400);
+  assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.certificateNames, ['your.domain.com']); // refused means unchanged
 });
 
 test('control socket leaves out services that are dashboard only', async (t) => {

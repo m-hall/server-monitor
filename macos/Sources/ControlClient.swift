@@ -12,7 +12,7 @@ enum ControlError: LocalizedError {
 /// and the protocol here is small enough that plain POSIX calls are simpler than pulling in a framework.
 /// Blocking: call from a background queue.
 enum ControlClient {
-    static func request(method: String, path: String, socketPath: String, timeout: Int = 3) throws -> (status: Int, body: Data) {
+    static func request(method: String, path: String, socketPath: String, body: Data? = nil, timeout: Int = 3) throws -> (status: Int, body: Data) {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw ControlError.failed("socket: \(String(cString: strerror(errno)))") }
         defer { close(fd) }
@@ -41,7 +41,9 @@ enum ControlClient {
         }
         guard connected == 0 else { throw ControlError.failed("connect: \(String(cString: strerror(errno)))") }
 
-        let request = Array("\(method) \(path) HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n".utf8)
+        let payload = body ?? Data()
+        let type = body == nil ? "" : "Content-Type: application/json\r\n"
+        let request = Array("\(method) \(path) HTTP/1.0\r\nHost: localhost\r\n\(type)Content-Length: \(payload.count)\r\n\r\n".utf8) + payload
         var sent = 0
         while sent < request.count {
             let n = request[sent...].withUnsafeBytes { write(fd, $0.baseAddress, $0.count) }
@@ -81,6 +83,20 @@ enum ControlClient {
             let (code, body) = try request(method: "POST", path: "/apps/\(serviceID)/start", socketPath: socketPath)
             if code == 202 { return nil }
             let message = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? String
+            return message ?? "The server answered HTTP \(code)."
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// Asks the server to make its certificate for these names (host names or IP addresses) the next time it starts.
+    /// Returns nil on success, otherwise a message to show the user.
+    static func setCertificateNames(_ names: [String], socketPath: String) -> String? {
+        do {
+            let body = try JSONSerialization.data(withJSONObject: ["names": names])
+            let (code, answer) = try request(method: "POST", path: "/certificate-names", socketPath: socketPath, body: body)
+            if code == 200 { return nil }
+            let message = (try? JSONSerialization.jsonObject(with: answer) as? [String: Any])?["error"] as? String
             return message ?? "The server answered HTTP \(code)."
         } catch {
             return error.localizedDescription

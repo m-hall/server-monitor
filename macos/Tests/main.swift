@@ -191,3 +191,15 @@ check(Updates.latestReleaseURL(repository: "o/r").absoluteString == "https://api
 
 print(failures == 0 ? "\nall Swift model tests passed" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)
+
+// the names typed for the certificate
+check(CertificateNames.parse("your.domain.com") == ["your.domain.com"], "certificate names: one name")
+check(CertificateNames.parse("your.domain.com, 10.0.0.5;\nnas.local  ") == ["your.domain.com", "10.0.0.5", "nas.local"], "certificate names: commas, semicolons, spaces and lines separate")
+check(CertificateNames.parse("https://your.domain.com:8443/dashboard") == ["your.domain.com"], "certificate names: a pasted address is cut back to the name")
+check(CertificateNames.parse("your.domain.com:8443") == ["your.domain.com"], "certificate names: a port is dropped")
+check(CertificateNames.parse("fe80::1") == ["fe80::1"], "certificate names: an IPv6 address keeps its colons")
+check(CertificateNames.parse("Your.domain.com your.DOMAIN.com") == ["Your.domain.com"], "certificate names: no name twice, whatever its case")
+check(CertificateNames.parse("  ,; ").isEmpty && CertificateNames.parse("").isEmpty, "certificate names: nothing typed is no names")
+let withNames = #"{"version":"1","port":8443,"selfSigned":true,"apps":[],"certificateNames":["your.domain.com"]}"#
+check((try? JSONDecoder().decode(StatusResponse.self, from: Data(withNames.utf8)))?.certificateNames == ["your.domain.com"], "decodes certificateNames")
+check((try? JSONDecoder().decode(StatusResponse.self, from: Data(older.utf8)))?.certificateNames == nil, "decodes a status without certificateNames (older server)")

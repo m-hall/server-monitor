@@ -403,6 +403,12 @@ settings, which you edit by hand and which need a restart:
 - On first run a self-signed certificate is created in `data/tls/` (valid for `localhost`, this Mac's hostname and
   its current IPs). Your browser will warn once. Confirm the fingerprint, then trust it. For no warnings, point
   `server.tls.cert` and `server.tls.key` at a real certificate, for example from Let's Encrypt or `tailscale cert`.
+- **Your own domain.** To reach the dashboard by a name that points at this Mac (say `your.domain.com`), choose
+  **Certificate for Your Domain…** in the menu bar app and enter it. The app saves it as `server.tls.altNames`,
+  restarts the server, and the server makes a new self-signed certificate that includes the name (any name in
+  `altNames` that the certificate lacks gets a new one at the next start, so editing `config.json` by hand works too).
+  It is still self-signed, so browsers and the iPhone app treat it as a new certificate to trust (new fingerprint),
+  but the name now matches. Removing a name later doesn't change the existing certificate.
 - To reach it from outside your home network, **don't just forward a port to the internet if you can avoid it.**
   A VPN such as [Tailscale](https://tailscale.com) or WireGuard keeps the dashboard off the public internet and is
   the safest option. If you do forward a port, use a real certificate and a long, unique password.

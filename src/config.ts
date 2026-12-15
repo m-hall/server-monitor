@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DiskLimits, KillScope, Matcher, Polling, SpaceLevel, StoredApp } from './api.ts';
 import { orderProblem } from './limits.ts';
+import { tidyName } from './cert.ts';
 
 // Untrusted JSON (the config file, or a request body): every field is checked before it is used.
 type Raw = Record<string, any>;
@@ -199,6 +200,21 @@ function validateTrackedDisks(raw: unknown): Set<string> {
   return new Set(raw.map((key) => validateKey(key)));
 }
 
+// The extra names for the generated certificate, as the menu bar app sends them: every one must be a host name or an
+// IP address (a bad one is refused here, where it can be reported, rather than skipped when the certificate is made).
+const MAX_CERTIFICATE_NAMES = 20;
+function validateCertificateNames(input: unknown): string[] {
+  if (!Array.isArray(input)) fail('names must be a list');
+  const names = new Set<string>();
+  for (const entry of input) {
+    const name = tidyName(entry);
+    if (!name) fail(`${JSON.stringify(entry)} is not a host name or an IP address`);
+    names.add(name);
+  }
+  if (names.size > MAX_CERTIFICATE_NAMES) fail(`at most ${MAX_CERTIFICATE_NAMES} names`);
+  return [...names];
+}
+
 function validateKey(key: unknown): string {
   if (typeof key !== 'string' || !key.trim() || key.length > 200) fail('the drive key must be 1 to 200 characters');
   return key;
@@ -335,6 +351,19 @@ class ConfigStore {
     const polling = validatePolling(input, 'polling');
     this.write({ ...this.raw, polling });
     return polling;
+  }
+
+  // The extra names the generated certificate is made for (`server.tls.altNames`). Takes effect when the server restarts.
+  setCertificateNames(input: unknown): string[] {
+    const altNames = validateCertificateNames(input);
+    const server: Raw = { ...this.raw.server };
+    const tls: Raw = { ...server.tls };
+    if (altNames.length) tls.altNames = altNames;
+    else delete tls.altNames;
+    if (Object.keys(tls).length) server.tls = tls;
+    else delete server.tls;
+    this.write({ ...this.raw, server });
+    return altNames;
   }
 
   upsert(id: string, appInput: Raw): StoredApp {
