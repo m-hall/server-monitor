@@ -17,7 +17,6 @@ const state: {
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
   procs: ProcessRow[];
   disks: DiskDriveStatus[];
-  expanded: Set<string>;
   editingId: string | null;
   pollMs: number;
 } = {
@@ -28,7 +27,6 @@ const state: {
   rawApps: new Map(),
   procs: [],
   disks: [],
-  expanded: new Set(),
   editingId: null,
   pollMs: DEFAULT_POLL_MS,
 };
@@ -183,60 +181,32 @@ function renderServices(): void {
 
 function serviceCard(app: AppStatus): HTMLLIElement {
   const li = el('li', `card app ${app.status}`);
-  const info = el('div', 'info');
-  info.append(el('div', 'name', app.name));
-  if (app.description) info.append(el('div', 'sub', app.description));
-  info.append(el('div', 'sub', app.detail));
-  if (app.lastStart && app.lastStart.failed) info.append(el('div', 'sub failed', app.lastStart.message));
+  const head = el('div', 'app-head');
+  const name = el('div', 'name', app.name);
   if (!app.affectsStatus) {
     const badge = el('span', 'badge', 'dashboard only');
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
-    info.querySelector('.name')!.append(' ', badge);
+    name.append(' ', badge);
   }
+  head.append(el('span', 'dot'), name, el('div', 'state', app.status));
 
-  const right = el('div');
-  right.append(el('div', 'state', app.status));
-  li.append(el('span', 'dot'), info, right);
+  const info = el('div', 'info');
+  if (app.description) info.append(el('div', 'sub', app.description));
+  info.append(el('div', 'sub', app.detail));
+  if (app.lastStart && app.lastStart.failed) info.append(el('div', 'sub failed', app.lastStart.message));
 
   const actions = el('div', 'actions-row');
   const quitAllowed = state.features.killScope !== 'off';
   if (app.status === 'offline' && app.canStart) actions.append(button('Start', 'primary small', () => startApp(app)));
-  if (app.status === 'unresponsive' && app.canQuit && quitAllowed) {
+  if (app.status !== 'offline' && app.canQuit && quitAllowed) {
     actions.append(button('Quit', 'small', () => quitApp(app, false)));
     actions.append(button('Force quit', 'danger small', () => quitApp(app, true)));
   }
-  const open = state.expanded.has(app.id);
-  actions.append(button(open ? 'Hide details' : 'Details', 'small', () => {
-    if (open) state.expanded.delete(app.id);
-    else state.expanded.add(app.id);
-    renderServices();
-  }));
-  right.append(actions);
+  if (state.features.canEdit) actions.append(button('Edit', 'small', () => openEditor(state.rawApps.get(app.id))));
 
-  if (open) li.append(serviceDetails(app, quitAllowed));
+  li.append(head, info);
+  if (actions.childElementCount) li.append(actions);
   return li;
-}
-
-function serviceDetails(app: AppStatus, quitAllowed: boolean): HTMLDivElement {
-  const box = el('div', 'details');
-  if (app.processes.length === 0) {
-    box.append(el('div', 'sub', 'No running process is associated with this service.'));
-  }
-  for (const p of app.processes) {
-    const line = el('div', 'proc-line');
-    const label = el('span', 'mono', `pid ${p.pid} · ${stateLabel(p)} · ${p.cpu.toFixed(1)}% CPU · ${formatMem(p.rssKb)} · up ${formatUptime(p.etime)}`);
-    if (p.flags.length) label.classList.add('flag');
-    line.append(label);
-    box.append(line);
-  }
-  const row = el('div', 'actions-row');
-  if (app.canQuit && quitAllowed && app.status !== 'unresponsive') {
-    row.append(button('Quit', 'small', () => quitApp(app, false)));
-    row.append(button('Force quit', 'danger small', () => quitApp(app, true)));
-  }
-  if (state.features.canEdit) row.append(button('Edit', 'small', () => openEditor(state.rawApps.get(app.id))));
-  box.append(row);
-  return box;
 }
 
 async function startApp(app: AppStatus): Promise<void> {
@@ -682,7 +652,6 @@ $('editor-delete').addEventListener('click', async () => {
   if (!confirm(`Stop monitoring "${id}"? This only removes it from the list; the program itself is not touched.`)) return;
   try {
     await api(`/api/config/apps/${encodeURIComponent(id)}`, { method: 'DELETE' });
-    state.expanded.delete(id);
     $<HTMLDialogElement>('editor').close();
     refresh();
   } catch (err) {

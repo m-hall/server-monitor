@@ -217,7 +217,8 @@ Status shows as:
   watch" so the monitor knows which process to quit.
 - **offline**: the check fails and no process is running. It shows **Start** if a start command is set.
 
-**Details** shows each process's pid, state, CPU, memory and uptime. Start output is written to
+Services are shown as compact cards, one to three across depending on the width of the window. Each card has its
+buttons (Start, Quit, Force quit, Edit) on it; the Processes tab has the per-process pid, CPU, memory and uptime. Start output is written to
 `data/logs/<id>.log`; if the command exits non-zero, the failure shows on the card.
 
 ### Adding a service
