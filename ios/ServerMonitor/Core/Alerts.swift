@@ -4,14 +4,16 @@ import Foundation
 // background) and compares what it sees with what it saw last time: a notification is a change for the worse, said once.
 // Only Foundation is used here, so the Mac-side tests (ios/test.sh) can compile this file.
 
-/// Which alerts the person wants. All three are on until they say otherwise.
+/// Which alerts the person wants. The first two are on until they say otherwise; the third is off, because it is only useful
+/// to someone who has set their server up to be reached from anywhere (see the README).
 struct AlertSettings: Codable, Equatable, Sendable {
     /// A service that counts toward the server's status goes offline (or stops answering).
     var serviceDown = true
     /// A tracked drive moves to a worse zone: sunny to cloudy, or cloudy to stormy.
     var diskThreshold = true
-    /// The server can no longer be connected to (or needs a new password, or approval of its certificate).
-    var unreachable = true
+    /// The server can no longer be connected to (or needs a new password, or approval of its certificate). Off unless asked
+    /// for: away from the server's network, a server that can only be reached from there always looks gone.
+    var unreachable = false
 
     var anyOn: Bool { serviceDown || diskThreshold || unreachable }
 
@@ -24,7 +26,7 @@ struct AlertSettings: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: Keys.self)
         serviceDown = try c.decodeIfPresent(Bool.self, forKey: .serviceDown) ?? true
         diskThreshold = try c.decodeIfPresent(Bool.self, forKey: .diskThreshold) ?? true
-        unreachable = try c.decodeIfPresent(Bool.self, forKey: .unreachable) ?? true
+        unreachable = try c.decodeIfPresent(Bool.self, forKey: .unreachable) ?? false
     }
 }
 

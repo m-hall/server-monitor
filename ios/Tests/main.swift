@@ -247,7 +247,8 @@ func svc(_ id: String, _ status: ServiceStatus, counts: Bool = true) -> AppStatu
 func look(_ services: [AppStatus]? = nil, _ disks: [DiskDriveStatus]? = nil, reach: Reach = .working) -> AlertSnapshot {
     AlertSnapshot(reach: reach, services: services, disks: disks)
 }
-func judge(_ snapshot: AlertSnapshot, after memory: AlertMemory?, _ settings: AlertSettings = AlertSettings(), failuresNeeded: Int = 1)
+var everyAlert = AlertSettings(); everyAlert.unreachable = true
+func judge(_ snapshot: AlertSnapshot, after memory: AlertMemory?, _ settings: AlertSettings = everyAlert, failuresNeeded: Int = 1)
     -> (events: [AlertEvent], memory: AlertMemory) {
     AlertEvaluator.evaluate(snapshot, memory: memory, settings: settings, failuresNeeded: failuresNeeded)
 }
@@ -307,7 +308,9 @@ check(judge(look(reach: .certificate), after: working.memory).events.first?.mess
 var noConnectionAlerts = AlertSettings(); noConnectionAlerts.unreachable = false
 check(judge(look(reach: .unreachable("x")), after: working.memory, noConnectionAlerts).events.isEmpty, "alerts: the connection alert can be switched off")
 
-check(decode(AlertSettings.self, #"{"serviceDown":false}"#) == { var s = AlertSettings(); s.serviceDown = false; return s }(), "alerts: a saved setting is read, and ones it lacks are on")
+check(decode(AlertSettings.self, #"{"serviceDown":false}"#) == { var s = AlertSettings(); s.serviceDown = false; return s }(), "alerts: a saved setting is read, and ones it lacks take their usual value")
+check(AlertSettings().serviceDown && AlertSettings().diskThreshold && !AlertSettings().unreachable, "alerts: not being able to connect is off until it is asked for")
+check(judge(look(reach: .unreachable("x")), after: working.memory, AlertSettings()).events.isEmpty, "alerts: so a server going away says nothing by default")
 check(AlertSettings().anyOn && { var s = AlertSettings(); s.serviceDown = false; s.diskThreshold = false; s.unreachable = false; return !s.anyOn }(), "alerts: knows when every alert is off")
 let remembered = decode(AlertMemory.self, encoded(stormy.memory))
 check(remembered == stormy.memory, "alerts: what is remembered survives being saved")

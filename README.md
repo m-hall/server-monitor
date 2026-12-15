@@ -146,7 +146,8 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
   only sets the baseline. The app looks while it is open and when iOS wakes it in the background (Background App Refresh),
   which iOS decides: usually every 15 minutes to a few hours, less often if you rarely open the app or Low Power Mode is
   on, and never after a force-quit. So alerts can be late. Servers on your home network can't be reached from elsewhere,
-  so leaving home without a VPN looks like they went away.
+  so, with a server you only reach at home, the can't-connect alert (off by default) would fire every time you leave. Turn
+  it on only for servers you have set up to be reached remotely (see "Remote access and HTTPS").
 - **Updates.** **⋯ → Check for Updates** shows the version the server runs and whether a newer one exists, with its
   release notes, and can **Install and Restart** it (see "Updating from the dashboard or the iPhone" above). A server
   with a newer version available says so in the list. A server from before this feature existed doesn't offer updates, and the app leaves the item out for it.
