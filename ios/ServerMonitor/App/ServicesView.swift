@@ -88,6 +88,9 @@ struct ServiceRow: View {
     let edit: () -> Void
 
     private var busy: Bool { model.busy.contains(app.id) }
+    private var canStart: Bool { app.status == .offline && app.canStart }
+    private var canQuitUnresponsive: Bool { app.status == .unresponsive && app.canQuit && model.canQuitServices }
+    private var showsActions: Bool { canStart || canQuitUnresponsive || busy }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -103,26 +106,36 @@ struct ServiceRow: View {
                     if let last = app.lastStart, last.failed { Text(last.message).font(.subheadline).foregroundStyle(Color.offline) }
                 }
                 Spacer(minLength: 8)
-                Text(app.status.rawValue.uppercased()).font(.caption2.weight(.medium)).tracking(0.6).foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 6) {
+                    Text(app.status.rawValue.uppercased()).font(.caption2.weight(.medium)).tracking(0.6).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
             }
             .contentShape(Rectangle())
             .onTapGesture(perform: toggle)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint(expanded ? "Hides the details" : "Shows the details")
 
-            HStack(spacing: 10) {
-                if app.status == .offline && app.canStart {
-                    Button("Start") { Task { await model.start(app) } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(busy)
+            if showsActions {
+                HStack(spacing: 10) {
+                    if canStart {
+                        Button("Start") { Task { await model.start(app) } }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(busy)
+                    }
+                    if canQuitUnresponsive {
+                        Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
+                        Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
+                    }
+                    if busy { ProgressView() }
+                    Spacer()
                 }
-                if app.status == .unresponsive && app.canQuit && model.canQuitServices {
-                    Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
-                    Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
-                }
-                if busy { ProgressView() }
-                Spacer()
-                Button(expanded ? "Hide Details" : "Details", action: toggle).buttonStyle(.bordered)
+                .controlSize(.small)
             }
-            .controlSize(.small)
 
             if expanded { details }
         }
