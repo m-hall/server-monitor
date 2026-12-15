@@ -51,6 +51,35 @@ check(statuses?.apps.count == 2 && statuses?.apps[0].processes[0].rssKb == 2048 
 check(statuses?.apps[0].lastStart?.failed == true && statuses?.apps[1].lastStart == nil, "decodes a last start, and a null one")
 check(statuses?.apps[1].status == .unknown, "a status from a newer server shows as unknown")
 check(decode(Features.self, #"{"killScope":"sometimes","canEdit":true}"#)?.killScope == .off, "a kill scope this app doesn't know is treated as off")
+check(decode(Features.self, #"{"killScope":"any","canEdit":true}"#)?.updates == false, "a server from before updates existed offers none")
+check(decode(Features.self, #"{"killScope":"any","canEdit":true,"updates":true}"#)?.updates == true, "a server says whether it looks for updates")
+
+// MARK: - Updates
+
+check(statuses?.update == nil, "a server that says nothing about updates has none")
+let updateJSON = #"{"currentVersion":"1.2.2","checking":false,"checkedAt":1765000000000,"available":{"version":"1.3.0","releaseNotesUrl":"https://github.com/o/r/releases/tag/v1.3.0"},"installing":null,"canInstall":true,"installBlocked":null,"error":null,"releasesUrl":"https://github.com/o/r/releases"}"#
+let offered = decode(UpdateStatus.self, updateJSON)
+check(offered?.available?.version == "1.3.0" && offered?.canInstall == true && offered?.installing == nil && offered?.error == nil, "decodes an update that is on offer")
+check(offered?.headline == "Update 1.3.0 available", "an update on offer is announced by its version")
+check(decode(AppsResponse.self, #"{"apps":[],"update":"# + updateJSON + "}")?.update?.currentVersion == "1.2.2", "the update status comes with the service statuses")
+let underway = decode(UpdateStatus.self, #"{"currentVersion":"1.2.2","checking":false,"checkedAt":null,"available":{"version":"1.3.0","releaseNotesUrl":"https://github.com/o/r/releases/tag/v1.3.0"},"installing":{"version":"1.3.0","startedAt":1765000000000},"canInstall":false,"installBlocked":null,"error":null,"releasesUrl":"https://github.com/o/r/releases"}"#)
+check(underway?.installing?.version == "1.3.0" && underway?.headline == "Installing 1.3.0…", "an install under way is announced, ahead of the update itself")
+let blocked = decode(UpdateStatus.self, #"{"currentVersion":"1.2.2","checking":false,"checkedAt":1,"available":{"version":"1.3.0","releaseNotesUrl":"https://github.com/o/r/releases/tag/v1.3.0"},"installing":null,"canInstall":false,"installBlocked":"Not inside the app.","error":"GitHub is limiting requests.","releasesUrl":"https://github.com/o/r/releases"}"#)
+check(blocked?.canInstall == false && blocked?.installBlocked == "Not inside the app." && blocked?.error == "GitHub is limiting requests.", "decodes why an update can't be installed, and the last error")
+check(decode(UpdateStatus.self, #"{"currentVersion":"1.2.2","checking":false,"checkedAt":null,"available":null,"installing":null,"canInstall":false,"installBlocked":null,"error":null,"releasesUrl":"https://github.com/o/r/releases"}"#)?.headline == nil, "nothing to announce when up to date")
+check(UpdateStatus.link("https://github.com/o/r/releases") != nil && UpdateStatus.link("http://github.com/o/r") == nil && UpdateStatus.link("javascript:alert(1)") == nil && UpdateStatus.link(nil) == nil, "only https links are opened")
+
+func status(version: String, installing: String? = nil, error: String? = nil) -> UpdateStatus {
+    UpdateStatus(currentVersion: version, checking: false, checkedAt: 1, available: nil,
+                 installing: installing.map { .init(version: $0, startedAt: 1) }, canInstall: false, installBlocked: nil, error: error, releasesUrl: "https://github.com/o/r/releases")
+}
+check(InstallProgress.evaluate(installing: "1.3.0", status: status(version: "1.2.2", installing: "1.3.0")) == .waiting, "an install is waited for while the updater works")
+check(InstallProgress.evaluate(installing: "1.3.0", status: nil) == .waiting, "and while the server is away restarting")
+check(InstallProgress.evaluate(installing: "1.3.0", status: status(version: "1.3.0")) == .finished(version: "1.3.0"), "it has worked when the server is back as the new version")
+check(InstallProgress.evaluate(installing: "1.3.0", status: status(version: "1.2.2", error: "The download doesn't match its checksum.")) == .failed("The download doesn't match its checksum."), "it has failed when the old version stops saying it is installing, and why")
+if case .failed(let message) = InstallProgress.evaluate(installing: "1.3.0", status: status(version: "1.2.2")) {
+    check(message.contains("1.2.2"), "a failure with no reason says which version the server is still on")
+} else { check(false, "a failure with no reason says which version the server is still on") }
 
 let driveJSON = #"""
 {"id":"disk0","name":"APPLE SSD","sizeBytes":2001111162880,"internal":true,"solidState":true,"protocol":"Apple Fabric","key":"APPLE SSD · 2001111162880",
@@ -238,7 +267,7 @@ if case .certificate(let issue)? = await failure({ try await connect(pin: "AA" +
 // signing in
 let client = connect()
 let login1 = try? await client.signIn()
-check(login1?.username == server.username && login1?.features == Features(killScope: .any, canEdit: true), "server: signs in with the pinned certificate, and learns what it may do")
+check(login1?.username == server.username && login1?.features == Features(killScope: .any, canEdit: true, updates: true), "server: signs in with the pinned certificate, and learns what it may do")
 if case .wrongLogin(let message)? = await failure({ try await connect(password: "not the password").signIn() }) {
     check(message.contains("Invalid"), "server: a wrong password is reported as one")
 } else { check(false, "server: a wrong password is reported as one") }
@@ -260,6 +289,22 @@ let everyProcess = (try? await client.processes(all: true)) ?? []
 check(everyProcess.count >= myProcesses.count && everyProcess.contains { !$0.mine && !$0.killable }, "server: lists every process, and won't let another user's be quit")
 let disks = (try? await client.disks()) ?? []
 check(!disks.isEmpty && disks.allSatisfy { !$0.key.isEmpty }, "server: lists the drives")
+
+// updates
+check(apps?.update?.currentVersion == "1.0.0" && apps?.update?.available == nil, "server: says what version it is, and has not looked for a newer one yet")
+let looked = try? await client.checkForUpdates()
+check(looked?.available?.version == "99.0.0" && looked?.canInstall == true && looked?.checkedAt != nil, "server: checking finds the newer version")
+check(looked?.available?.releaseNotesUrl == "https://github.com/example/server-monitor/releases/tag/v99.0.0", "server: and where its release notes are")
+let afterCheck = try? await client.apps()
+check(afterCheck?.update?.available?.version == "99.0.0", "server: the next refresh carries what the check found")
+if case .http(let status, let message)? = await failure({ try await client.installUpdate(version: "98.0.0") }) {
+    check(status == 409 && message.contains("99.0.0"), "server: refuses to install a version other than the one offered")
+} else { check(false, "server: refuses to install a version other than the one offered") }
+let installing = try? await client.installUpdate(version: "99.0.0")
+check(installing?.installing?.version == "99.0.0" && installing?.canInstall == false, "server: installing starts, and says so")
+let afterInstall = try? await client.apps()
+check(afterInstall?.update?.installing?.version == "99.0.0", "server: a refresh shows the install under way")
+if case .http(let status, _)? = await failure({ try await client.installUpdate(version: "99.0.0") }) { check(status == 409, "server: a second install is refused") } else { check(false, "server: a second install is refused") }
 
 // changing services
 let sleeper = StoredApp(id: "sleeper", name: "Sleeper", description: "From the tests", check: StoredCheck(type: .port, port: 1), process: Matcher(pattern: "sleep 4242"),

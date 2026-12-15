@@ -307,3 +307,51 @@ test('a drive list that is slow or broken does not hold up the services', async 
   assert.equal(failed.json.apps[0].status, 'online');
   assert.deepEqual(failed.json.disks, []);
 });
+
+// Signs in to a launched server and asks for /api/apps, as the dashboard and the iOS app do.
+function appsOf(port: number) {
+  const call = (method: string, urlPath: string, body?: object, headers: Record<string, string> = {}) => new Promise<{ status: number; headers: http.IncomingHttpHeaders; json: any }>((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : undefined;
+    const req = https.request({
+      host: '127.0.0.1', port, method, path: urlPath, rejectUnauthorized: false,
+      headers: { ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}), ...headers },
+    }, (res) => {
+      let text = '';
+      res.on('data', (c) => (text += c));
+      res.on('end', () => resolve({ status: res.statusCode!, headers: res.headers, json: JSON.parse(text) }));
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+  return (async () => {
+    const login = await call('POST', '/api/login', { username: 'mia', password: 'a-long-test-password' });
+    const apps = await call('GET', '/api/apps', undefined, { Cookie: String(login.headers['set-cookie']![0]).split(';')[0] });
+    return { features: login.json.features, update: apps.json.update };
+  })();
+}
+
+test('the menu bar app tells the server where releases are and which app to replace, which turns on updates', async (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sm-app-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = path.join(dir, 'Server Monitor.app');
+  fs.mkdirSync(app);
+  const { port, output } = await launch(t, { env: {
+    MONITOR_UPDATE_REPOSITORY: 'o/r', MONITOR_APP_BUNDLE: app, MONITOR_APP_PID: String(process.pid),
+    MONITOR_UPDATE_BACKUP_DIR: path.join(dir, 'previous'), MONITOR_UPDATE_LOG: path.join(dir, 'update.log'),
+  } });
+  const { features, update } = await appsOf(port);
+  assert.equal(features.updates, true);
+  assert.equal(update.currentVersion, JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'package.json'), 'utf8')).version);
+  assert.equal(update.available, null);
+  assert.equal(update.installing, null);
+  assert.equal(update.releasesUrl, 'https://github.com/o/r/releases');
+  assert.match(output(), /Updates: looking in o\/r; installing from the dashboard on/);
+});
+
+test('a server run outside the app (npm start) offers no updates', async (t) => {
+  const plain = await launch(t);
+  const a = await appsOf(plain.port);
+  assert.equal(a.features.updates, false);
+  assert.equal(a.update, null);
+  assert.doesNotMatch(plain.output(), /Updates:/);
+});

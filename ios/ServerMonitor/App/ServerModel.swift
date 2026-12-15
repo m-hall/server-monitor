@@ -52,6 +52,14 @@ final class ServerModel {
     private(set) var polling: Polling = .standard
     private(set) var pollSeconds = Polling.standard.dashboardSeconds
     private(set) var lastUpdated: Date?
+    /// Where the server stands on new versions of itself; nil from a server that doesn't look for them.
+    private(set) var update: UpdateStatus?
+    /// The version being installed on the server, from the moment the person asks until it is running (or the install fails).
+    private(set) var installingVersion: String?
+    /// How the last install ended, for the Updates screen to say; cleared when the person starts another or looks again.
+    private(set) var installOutcome: InstallProgress?
+    /// What went wrong asking about updates (as opposed to the server saying a check or install failed: that is in `update`).
+    var updateProblem: String?
     private(set) var hasLoadedServices = false
     private(set) var hasLoadedDisks = false
     private(set) var hasLoadedProcesses = false
@@ -67,6 +75,7 @@ final class ServerModel {
     @ObservationIgnored private let box: CredentialBox
     @ObservationIgnored let client: ServerClient
     @ObservationIgnored private var lastDiskRead = Date.distantPast
+    @ObservationIgnored private var installTask: Task<Void, Never>?
 
     var id: UUID { profile.id }
 
@@ -78,6 +87,7 @@ final class ServerModel {
     }
 
     func close() {
+        installTask?.cancel()
         Task { await client.close() }
     }
 
@@ -122,6 +132,12 @@ final class ServerModel {
     }
 
     var canEdit: Bool { features.canEdit }
+    var canCheckForUpdates: Bool { features.updates }
+    /// Something the list and the menu can say about updates: a new version, or an install under way.
+    var updateHeadline: String? {
+        if let installingVersion { return "Installing \(installingVersion)…" }
+        return update?.headline
+    }
     var canQuitServices: Bool { features.killScope != .off }
     var canQuitAnyProcess: Bool { features.killScope == .any }
 
@@ -169,6 +185,7 @@ final class ServerModel {
             storedApps = Dictionary(config.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             polling = config.polling
             if let seconds = status.pollSeconds { pollSeconds = min(3600, max(1, seconds)) }
+            update = status.update
             hasLoadedServices = true
         }
     }
@@ -238,7 +255,8 @@ final class ServerModel {
         Keychain.deletePassword(for: profile.id)
         box.credentials = nil
         connection = .signInRequired(nil)
-        apps = []; processes = []; disks = []
+        apps = []; processes = []; disks = []; update = nil
+        installTask?.cancel(); installingVersion = nil; installOutcome = nil; updateProblem = nil
         hasLoadedServices = false; hasLoadedProcesses = false; hasLoadedDisks = false
         banner = nil
     }
@@ -352,6 +370,74 @@ final class ServerModel {
     }
 
     func dismissBanner() { banner = nil }
+
+    // MARK: Updates
+
+    /// Asks the server to look for a newer version now. Its answer (and a failure to get one) is shown on the Updates screen.
+    func checkForUpdates() async {
+        updateProblem = nil
+        installOutcome = nil
+        busy.insert("update-check")
+        defer { busy.remove("update-check") }
+        do {
+            update = try await client.checkForUpdates()
+        } catch is CancellationError {
+        } catch {
+            updateProblem = error.localizedDescription
+        }
+    }
+
+    /// Asks the server to install the version it offered, then keeps asking how it is going, because the server goes away
+    /// partway (it replaces itself) and comes back as the new version. The usual refresh signs back in on its own.
+    func installUpdate() async {
+        guard installingVersion == nil, let version = update?.available?.version else { return }
+        updateProblem = nil
+        installOutcome = nil
+        busy.insert("update-install")
+        defer { busy.remove("update-install") }
+        do {
+            update = try await client.installUpdate(version: version)
+        } catch is CancellationError {
+            return
+        } catch {
+            updateProblem = error.localizedDescription
+            await refreshServices() // the server may have a newer answer (someone checked, or installed, elsewhere)
+            return
+        }
+        installingVersion = version
+        installTask?.cancel()
+        installTask = Task { [weak self] in await self?.followInstall(of: version) }
+    }
+
+    private func followInstall(of version: String) async {
+        let giveUp = Date().addingTimeInterval(InstallProgress.timeout)
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            if Task.isCancelled { return }
+            var status: UpdateStatus?
+            do {
+                let answer = try await client.apps()
+                status = answer.update
+                update = answer.update ?? update
+                if answer.update == nil { break }
+            } catch is CancellationError {
+                return
+            } catch {
+                status = nil // restarting, or the network dropped: either way, wait
+            }
+            switch InstallProgress.evaluate(installing: version, status: status) {
+            case .waiting:
+                if Date() > giveUp { installOutcome = .failed(InstallProgress.timeoutMessage); installingVersion = nil; return }
+                continue
+            case let outcome:
+                installOutcome = outcome
+                installingVersion = nil
+                if case .finished = outcome { await refreshServices() }
+                return
+            }
+        }
+        installingVersion = nil
+    }
 
     // MARK: Derived lists
 

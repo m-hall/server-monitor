@@ -14,6 +14,7 @@ import type { ConfigStore } from './config.ts';
 import { DiskTable } from './disks.ts';
 import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
+import type { UpdateManager } from './updates.ts';
 
 // A request body: untrusted, so every field is checked before it is used.
 type Json = Record<string, any>;
@@ -133,17 +134,20 @@ const ROUTES = {
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
   configPolling: /^\/api\/config\/polling$/,
   configDisk: /^\/api\/config\/disk$/,
+  updateCheck: /^\/api\/update\/check$/,
+  updateInstall: /^\/api\/update\/install$/,
 };
 
 // `user` is null on a brand-new install. The server then runs in setup mode: the only thing it offers is the
 // create-login form, protected by `setupToken` (known only to the app that launched us) and open to this Mac only.
-function createServer({ store, user, tls, procs = new ProcessTable(), disks = new DiskTable(), setupToken: initialSetupToken = null }: {
+function createServer({ store, user, tls, procs = new ProcessTable(), disks = new DiskTable(), setupToken: initialSetupToken = null, updates = null }: {
   store: ConfigStore;
   user: User | null;
   tls: Tls;
   procs?: ProcessTable;
   disks?: DiskTable;
   setupToken?: string | null;
+  updates?: UpdateManager | null; // null: this server doesn't look for new versions of itself
 }): MonitorServer {
   const { server: settings } = store.config;
   const statics = loadStatic();
@@ -154,7 +158,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   const manager = new AppManager(store, procs, settings.dataDir);
   // HSTS would make a self-signed cert impossible to click through, so only send it with a real one.
   const hsts = !tls.selfSigned;
-  const features: Features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit };
+  const features: Features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit, updates: updates !== null };
 
   const stamp = () => new Date().toISOString();
 
@@ -353,7 +357,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/me') return send(res, 200, { username: session.username, csrf: session.csrf, features });
       if (url.pathname === '/api/apps') {
         // the poll rate rides along, so every open dashboard follows a change within one refresh
-        return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds });
+        return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds, update: updates?.status ?? null });
       }
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
@@ -388,6 +392,22 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
         console.log(`${stamp()} ${force === true ? 'force quit' : 'quit'} app "${m[1]}": ${list} by ${session.username} from ${ip}`);
       }
       return send(res, result.code, result.ok ? { ok: true, signalled: result.signalled, skipped: result.skipped } : { error: result.error });
+    }
+
+    if (req.method === 'POST' && ROUTES.updateCheck.test(url.pathname)) {
+      if (!updates) return send(res, 404, { error: 'This server doesn\'t look for updates.' });
+      const status = await updates.check();
+      console.log(`${stamp()} update check by ${session.username} from ${ip}: ${status.available ? `${status.available.version} is available` : status.error ?? 'up to date'}`);
+      return send(res, 200, { update: status });
+    }
+
+    if (req.method === 'POST' && ROUTES.updateInstall.test(url.pathname)) {
+      if (!updates) return send(res, 404, { error: 'This server doesn\'t look for updates.' });
+      const { version } = await readJson(req);
+      const result = updates.install(version);
+      if (!result.ok) return send(res, result.code, { error: result.error });
+      console.log(`${stamp()} installing ${updates.status.installing?.version} requested by ${session.username} from ${ip}`);
+      return send(res, 202, { update: updates.status });
     }
 
     if (req.method === 'POST' && ROUTES.disksRefresh.test(url.pathname)) {

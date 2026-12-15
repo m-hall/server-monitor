@@ -27,8 +27,25 @@ enum KillScope: String, Codable, Equatable, Sendable {
 struct Features: Codable, Equatable, Sendable {
     var killScope: KillScope
     var canEdit: Bool
+    /// The server looks for new versions of itself, and can be asked to install them (see `UpdateStatus`).
+    var updates: Bool
 
     static let readOnly = Features(killScope: .off, canEdit: false)
+
+    init(killScope: KillScope, canEdit: Bool, updates: Bool = false) {
+        self.killScope = killScope
+        self.canEdit = canEdit
+        self.updates = updates
+    }
+
+    private enum Keys: String, CodingKey { case killScope, canEdit, updates }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        killScope = try c.decode(KillScope.self, forKey: .killScope)
+        canEdit = try c.decode(Bool.self, forKey: .canEdit)
+        updates = try c.decodeIfPresent(Bool.self, forKey: .updates) ?? false // a server from before updates existed
+    }
 }
 
 /// How often each kind of client asks for fresh statuses, in seconds.
@@ -247,6 +264,39 @@ struct LoginResponse: Decodable, Equatable, Sendable {
 struct AppsResponse: Decodable, Equatable, Sendable {
     var apps: [AppStatus]
     var pollSeconds: Int?
+    /// Nil from a server that doesn't look for updates (or is too old to).
+    var update: UpdateStatus?
+}
+
+// MARK: - Updates
+
+/// A newer version of Server Monitor than the one the server is running.
+struct AvailableUpdate: Codable, Equatable, Sendable {
+    var version: String
+    var releaseNotesUrl: String
+}
+
+/// Where a server stands on updates. It comes with every answer about the services, so a new version (or an install under
+/// way) shows up within one refresh.
+struct UpdateStatus: Codable, Equatable, Sendable {
+    struct Installing: Codable, Equatable, Sendable {
+        var version: String
+        var startedAt: Double   // milliseconds since 1970
+    }
+
+    var currentVersion: String
+    var checking: Bool
+    var checkedAt: Double?      // when the last check worked, in milliseconds since 1970
+    var available: AvailableUpdate?
+    var installing: Installing?
+    var canInstall: Bool        // the server can install it itself, by replacing its own app
+    var installBlocked: String? // why not, when there is an update that can't be
+    var error: String?          // why the last check or install failed
+    var releasesUrl: String
+}
+
+struct UpdateResponse: Decodable, Equatable, Sendable {
+    var update: UpdateStatus
 }
 
 struct ConfigResponse: Decodable, Equatable, Sendable {

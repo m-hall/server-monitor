@@ -70,6 +70,19 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
   `Previous Version` for you to put back. What the script did is in `~/Library/Logs/Server Monitor/update.log`. The
   option is only offered when the app is somewhere it can replace itself (a normal install in `/Applications`, not
   running from the disk image or from a quarantined download), and the release has both its DMG and checksum.
+- **Updating from the dashboard or the iPhone.** The same check and install can be done from the web dashboard (the
+  **Updates** button in its header, which says *Update 1.3.0 available* when there is one) and from the iOS app
+  (**⋯ → Check for Updates**, and a line under the server in the list). They update the Mac the server runs on, since
+  that is the app that is out of date. **Check for updates** asks GitHub right away (the server also looks by itself a
+  few seconds after it starts, and daily). **Install and restart** (it asks first) runs the same `bin/update-app.ts`
+  as the menu, and the dashboard or app then follows it: while the new version downloads and is checked the server
+  keeps answering, then it quits and starts again as the new version. The web page then sends you to sign in (a restart
+  ends every session); the iPhone app signs in again by itself and says *Updated to 1.3.0*. If the updater gives up, the
+  server is still running as it was, and the screen shows its reason. The server only offers this when it was started by
+  the menu bar app (which tells it where it is and where releases are); run any other way (`npm start`, launchd) it has
+  no update feature. Two updates can't run at once, whichever way they were started. To keep installing an update
+  a decision made at the Mac, set `server.allowUpdate` to `false` (see Settings): the dashboard and the iPhone can then
+  still *check* and show the release notes, but not install.
 - If the server crashes the app restarts it (backing off to every 30s if it keeps failing). If the port is already
   taken, the icon goes red and it keeps retrying until the port is free. Quitting the app stops the server; programs
   *you started* from the dashboard keep running.
@@ -126,6 +139,9 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
   editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
 - **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's **Limits** and tracking.
+- **Updates.** **⋯ → Check for Updates** shows the version the server runs and whether a newer one exists, with its
+  release notes, and can **Install and Restart** it (see "Updating from the dashboard or the iPhone" above). A server
+  with a newer version available says so in the list. A server from before this feature existed doesn't offer updates, and the app leaves the item out for it.
 - **Settings and login.** The poll rates, and **Change Login** (the account page). Both follow what the server allows:
   with `server.allowConfigEdit` off the app is read-only for services and settings, and `server.killScope` decides which
   quit buttons show.
@@ -395,6 +411,7 @@ settings, which you edit by hand and which need a restart:
 | `server.host` / `server.port` | `0.0.0.0` / `8443` | where to listen |
 | `server.killScope` | `"any"` | `"any"`: quit any of your processes. `"apps"`: only processes belonging to configured services. `"off"`: never |
 | `server.allowConfigEdit` | `true` | `false` makes the config read-only from the web UI |
+| `server.allowUpdate` | `true` | `false` stops the dashboard and the iOS app installing updates (they can still check for them); the menu bar app's own **Install and Restart** is unaffected |
 | `server.sessionHours` | `12` | idle session lifetime |
 | `server.tls.cert` / `key` / `altNames` | | use your own certificate; extra names for the generated one |
 
@@ -423,6 +440,11 @@ services are set up.
 
 - One user. The password is stored as a scrypt hash in `data/users.json` (mode 0600). Run `npm run set-password`
   again to change it. Sessions end when the monitor restarts.
+- **Installing an update** (dashboard or iOS app) makes the Mac replace its own app with the newest release of the
+  repository named in the app's `Info.plist`, which is a stronger thing to hand a session than quitting a process. The
+  request only names a version, and only the one the server itself found is accepted. Everything it downloads has to
+  come from github.com over https, match the checksum published with the release, and be signed by the same developer
+  as the installed app (`bin/update-app.ts`). Set `server.allowUpdate: false` to turn it off.
 - Every API route except login needs a session cookie (`__Host-`, `Secure`, `HttpOnly`, `SameSite=Strict`).
   State-changing requests also need a per-session CSRF token, a JSON content type and a same-origin `Origin`.
 - Saving or deleting a service, and changing settings, needs only a signed-in session (and the CSRF token above), not

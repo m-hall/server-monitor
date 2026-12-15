@@ -240,6 +240,19 @@ actor ServerClient {
         private enum CodingKeys: String, CodingKey { case key, limits, tracked }
     }
 
+    private struct InstallBody: Encodable { var version: String }
+
+    /// Asks the server to look for a newer version now (it also looks daily by itself).
+    func checkForUpdates() async throws -> UpdateStatus {
+        try await call("POST", "/api/update/check", as: UpdateResponse.self).update
+    }
+
+    /// Asks the server to install `version`, which has to be the one it offered. It answers as soon as the updater has
+    /// started; the server then restarts itself some moments later.
+    func installUpdate(version: String) async throws -> UpdateStatus {
+        try await call("POST", "/api/update/install", body: InstallBody(version: version), as: UpdateResponse.self).update
+    }
+
     func start(_ id: String) async throws {
         _ = try await call("POST", "/api/apps/\(Self.segment(id))/start", as: Acknowledgement.self)
     }

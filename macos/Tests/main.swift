@@ -179,6 +179,11 @@ if case .success(.available(let update)) = Updates.interpret(status: 200, data: 
 check(Updates.installerFailure(inLog: "2026-01-01T00:00:00Z Downloading\nerror: The download failed (HTTP 500).\n") == "The download failed (HTTP 500).", "the installer's reason is its last error line")
 check(Updates.installerFailure(inLog: "2026-01-01T00:00:00Z Downloading\n") == nil, "no error line, no reason")
 check(Updates.releasesURL(repository: "o/r").absoluteString == "https://github.com/o/r/releases", "View Releases opens the releases page")
+let serverEnv = Updates.serverEnvironment(repository: "o/r", app: URL(fileURLWithPath: "/Applications/Server Monitor.app"), pid: 42,
+                                          backupDirectory: URL(fileURLWithPath: "/S/Previous Version"), log: URL(fileURLWithPath: "/L/update.log"))
+check(serverEnv == ["MONITOR_UPDATE_REPOSITORY": "o/r", "MONITOR_APP_BUNDLE": "/Applications/Server Monitor.app", "MONITOR_APP_PID": "42",
+                    "MONITOR_UPDATE_BACKUP_DIR": "/S/Previous Version", "MONITOR_UPDATE_LOG": "/L/update.log"], "the server is told where releases are and which app to replace")
+check(Paths.nodeEnvironment()["MONITOR_UPDATE_REPOSITORY"] == Updates.repository, "the server only offers updates when the app does")
 check(!Updates.canReplaceItself(at: URL(fileURLWithPath: "/private/var/folders/x/AppTranslocation/ABC/d/Server Monitor.app")), "a quarantine-translocated copy can't replace itself")
 check(!Updates.canReplaceItself(at: URL(fileURLWithPath: "/usr/bin/ServerMonitor")), "something that isn't an .app can't replace itself")
 let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("sm-swift-\(UUID().uuidString)")

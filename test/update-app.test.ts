@@ -9,7 +9,7 @@ import http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { UpdateError, backupPath, isTrustedUrl, parseChecksum, runUpdate, stopApp, swapIn } from '../bin/update-app.ts';
+import { UpdateError, acquireLock, backupPath, isTrustedUrl, parseChecksum, runUpdate, stopApp, swapIn } from '../bin/update-app.ts';
 import type { UpdateOptions } from '../bin/update-app.ts';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -247,4 +247,41 @@ test('an app that was quit while the update downloaded is left alone', async (t)
   await sleep(100);
   assert.equal(bystander.signalCode, null);
   assert.equal(s.versionOf(s.installed), '1.0.0');
+});
+
+test('acquireLock lets one update run at a time, and takes over from one that died', (t) => {
+  const lock = path.join(tmp(t), '.staged.lock');
+  const release = acquireLock(lock);
+  assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid));
+
+  const other = spawn('/bin/sleep', ['300'], { stdio: 'ignore' });
+  t.after(() => other.kill('SIGKILL'));
+  fs.writeFileSync(lock, String(other.pid)); // as if another updater (alive) held it
+  assert.throws(() => acquireLock(lock), /already under way/);
+  assert.equal(fs.readFileSync(lock, 'utf8'), String(other.pid), 'the one that holds it keeps it');
+
+  other.kill('SIGKILL');
+  const dead = spawnSync('/bin/sleep', ['0']); // a finished process: its id is no longer running
+  fs.writeFileSync(lock, String(dead.pid));
+  const again = acquireLock(lock);
+  assert.equal(fs.readFileSync(lock, 'utf8'), String(process.pid), 'a dead updater\'s lock is taken over');
+  again();
+  assert.ok(!fs.existsSync(lock), 'giving it up removes it');
+  release();
+});
+
+test('a second update is refused without disturbing the first one\'s staged copy', async (t) => {
+  const s = setup(t);
+  const running = startApp(t, s.installed);
+  const holder = spawn('/bin/sleep', ['300'], { stdio: 'ignore' });
+  t.after(() => holder.kill('SIGKILL'));
+  const staged = path.join(s.installedDir, '.Server Monitor.app.update');
+  fs.mkdirSync(staged);
+  fs.writeFileSync(path.join(s.installedDir, '.Server Monitor.app.update.lock'), String(holder.pid));
+  const base = await serve(t, {});
+
+  await assert.rejects(runUpdate(s.options(base, { pid: running.pid! }), s.deps), (e: UpdateError) => /already under way/.test(e.message) && !e.appWasStopped);
+  assert.ok(fs.existsSync(staged), 'the other update\'s staged copy is still there');
+  assert.ok(fs.existsSync(path.join(s.installedDir, '.Server Monitor.app.update.lock')), 'and so is its lock');
+  assert.equal(running.signalCode, null);
 });

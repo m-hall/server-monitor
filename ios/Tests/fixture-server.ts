@@ -14,6 +14,7 @@ import { hashPassword } from '../../src/auth.ts';
 import { loadTlsCredentials } from '../../src/cert.ts';
 import { ConfigStore } from '../../src/config.ts';
 import { createServer } from '../../src/server.ts';
+import { UpdateManager } from '../../src/updates.ts';
 
 const USERNAME = 'mia';
 const PASSWORD = 'a-long-test-password';
@@ -35,7 +36,28 @@ const alwaysOn = spawn('sleep', ['3999'], { stdio: 'ignore' });
 const store = new ConfigStore(configFile);
 const tls = loadTlsCredentials(store.config.server.tls, store.config.server.dataDir);
 const user = { username: USERNAME, passwordHash: await hashPassword(PASSWORD) };
-const server = createServer({ store, user, tls });
+// A server that has an update to offer, from a GitHub that is made up and an installer that does nothing: it only keeps
+// the arguments, so the tests can see an install begin without anything being replaced.
+const app = path.join(dir, 'Server Monitor.app');
+fs.mkdirSync(app);
+const tag = 'v99.0.0';
+const release = {
+  tag_name: tag,
+  html_url: `https://github.com/example/server-monitor/releases/tag/${tag}`,
+  assets: ['Server-Monitor-99.0.0-arm64.dmg', 'Server-Monitor-99.0.0-arm64.dmg.sha256'].map((name) => ({
+    name, browser_download_url: `https://github.com/example/server-monitor/releases/download/${tag}/${name}`,
+  })),
+};
+const updates = new UpdateManager({
+  currentVersion: '1.0.0',
+  repository: 'example/server-monitor',
+  install: { app, pid: process.pid, backupDir: path.join(dir, 'previous'), logFile: path.join(dir, 'update.log') },
+  fetch: (async () => new Response(JSON.stringify(release), { status: 200 })) as unknown as typeof fetch,
+  startInstaller: () => ({ once() {}, unref() {} }),
+  minGapMs: 0,
+  log: () => {},
+});
+const server = createServer({ store, user, tls, updates });
 
 const wanted = Number(process.argv[2] || 0);
 await new Promise<void>((resolve) => server.listen(wanted, '0.0.0.0', resolve));

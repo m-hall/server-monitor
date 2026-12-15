@@ -18,6 +18,27 @@ export interface Polling {
 export interface Features {
   killScope: KillScope;
   canEdit: boolean;
+  updates: boolean; // this server looks for new versions of itself (see UpdateStatus)
+}
+
+// A newer version of Server Monitor than the one this server is running.
+export interface AvailableUpdate {
+  version: string;
+  releaseNotesUrl: string; // a GitHub page
+}
+
+// Where this server stands on updates. It rides along with every /api/apps answer, so each open dashboard and app
+// notices a new version (or an install under way) within one refresh.
+export interface UpdateStatus {
+  currentVersion: string;
+  checking: boolean;
+  checkedAt: number | null; // when the last check worked; null until one has
+  available: AvailableUpdate | null;
+  installing: { version: string; startedAt: number } | null; // set while the updater runs; the server restarts at the end of it
+  canInstall: boolean; // the update can be installed from here, by this server replacing itself
+  installBlocked: string | null; // why not, when there is an update that can't be (else null)
+  error: string | null; // why the last check or install failed
+  releasesUrl: string; // every release, for "View Releases"
 }
 
 // A service as it is written in config.json, and as the editor sends it back.

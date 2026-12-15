@@ -244,6 +244,28 @@ export function swapIn(installed: string, staged: string, backup: string): void 
   }
 }
 
+/**
+ * Takes the lock that keeps two updates from running at once (one started from the menu, one from the dashboard or the
+ * iOS app, say), which would trample each other's half-copied app. The lock is a file holding the updater's process id;
+ * one left by an updater that has since died is taken over. Returns a function that gives the lock up.
+ */
+export function acquireLock(lockFile: string): () => void {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      fs.writeFileSync(lockFile, String(process.pid), { flag: 'wx', mode: 0o600 });
+      return () => fs.rmSync(lockFile, { force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw new UpdateError(`Couldn't take the update lock: ${(error as Error).message}`);
+    }
+    const holder = Number(fs.readFileSync(lockFile, 'utf8').trim());
+    if (Number.isInteger(holder) && holder > 1 && holder !== process.pid && isRunning(holder)) {
+      throw new UpdateError('Another update of Server Monitor is already under way.');
+    }
+    fs.rmSync(lockFile, { force: true }); // a dead updater's
+  }
+  throw new UpdateError('Couldn\'t take the update lock.');
+}
+
 function showDialog(title: string, message: string): void {
   spawnSync('/usr/bin/osascript', [
     '-e', 'on run argv', '-e', 'display alert (item 1 of argv) message (item 2 of argv) giving up after 300', '-e', 'end run',
@@ -270,17 +292,22 @@ export async function runUpdate(options: UpdateOptions, overrides: Partial<Updat
   const mountPoint = path.join(work, 'disk');
   let mounted = false;
   let stopped = false;
+  let unlock: (() => void) | null = null;
 
   const cleanUp = () => {
     if (mounted) spawnSync('/usr/bin/hdiutil', ['detach', mountPoint, '-force', '-quiet']);
     mounted = false;
     fs.rmSync(work, { recursive: true, force: true });
-    fs.rmSync(staged, { recursive: true, force: true });
+    if (unlock) { // the staged copy is only ours to remove while we hold the lock
+      fs.rmSync(staged, { recursive: true, force: true });
+      unlock();
+    }
   };
 
   try {
     deps.log(`Updating ${app} to ${version}`);
     if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) throw new UpdateError(`${app} isn't an app.`);
+    unlock = acquireLock(`${staged}.lock`);
     fs.rmSync(staged, { recursive: true, force: true });
 
     const fileName = path.basename(new URL(options.dmgUrl).pathname);

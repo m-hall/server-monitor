@@ -140,6 +140,18 @@ enum Updates {
         log.split(whereSeparator: \.isNewline).last { $0.hasPrefix("error: ") }.map { String($0.dropFirst("error: ".count)) }
     }
 
+    /// What the server is told, in its environment, so the dashboard and the iOS app can look for updates and install them
+    /// (src/updates.ts): where releases are, and which app to replace (this one) and where to keep the old one.
+    static func serverEnvironment(repository: String, app: URL, pid: Int32, backupDirectory: URL, log: URL) -> [String: String] {
+        [
+            "MONITOR_UPDATE_REPOSITORY": repository,
+            "MONITOR_APP_BUNDLE": app.path,
+            "MONITOR_APP_PID": String(pid),
+            "MONITOR_UPDATE_BACKUP_DIR": backupDirectory.path,
+            "MONITOR_UPDATE_LOG": log.path,
+        ]
+    }
+
     /// Only ever open links that point at GitHub over https, whatever the response says.
     static func trustedURL(_ text: String) -> URL? {
         guard let url = URL(string: text), url.scheme == "https", let host = url.host?.lowercased(),

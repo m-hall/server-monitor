@@ -6,6 +6,7 @@ enum DetailSheet: Identifiable {
     case limits(DiskDriveStatus)
     case settings
     case account
+    case updates
     case server
 
     var id: String {
@@ -14,6 +15,7 @@ enum DetailSheet: Identifiable {
         case .limits(let drive): return "limits-\(drive.id)"
         case .settings: return "settings"
         case .account: return "account"
+        case .updates: return "updates"
         case .server: return "server"
         }
     }
@@ -40,6 +42,7 @@ struct ServerDetailView: View {
                 case .limits(let drive): LimitsView(model: model, drive: drive)
                 case .settings: PollingView(model: model)
                 case .account: AccountView(model: model)
+                case .updates: UpdatesView(model: model)
                 case .server:
                     if let profile = store.servers.first(where: { $0.id == model.id }) { ServerEditorView(target: .existing(profile)) }
                 }
@@ -84,6 +87,9 @@ struct ServerDetailView: View {
         Menu {
             if model.canEdit { Button("Settings", systemImage: "gearshape") { sheet = .settings } }
             Button("Change Login", systemImage: "key") { sheet = .account }
+            if model.canCheckForUpdates {
+                Button(model.updateHeadline ?? "Check for Updates", systemImage: model.update?.available == nil ? "arrow.triangle.2.circlepath" : "arrow.down.circle") { sheet = .updates }
+            }
             Button("Edit Server", systemImage: "pencil") { sheet = .server }
             Divider()
             Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {

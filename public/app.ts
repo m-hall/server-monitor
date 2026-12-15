@@ -1,4 +1,4 @@
-import type { AppStatus, DiskDriveStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
+import type { AppStatus, DiskDriveStatus, UpdateStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
 // Every element looked up here is in index.html; say what kind it is where it matters (a dialog, a form, an input).
@@ -12,6 +12,7 @@ type ApiError = Error & { status?: number };
 const state: {
   csrf: string | null;
   features: Features;
+  update: UpdateStatus | null; // null: this server doesn't look for updates (or hasn't said yet)
   tab: Tab;
   apps: AppStatus[];
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
@@ -22,7 +23,8 @@ const state: {
   pollMs: number;
 } = {
   csrf: null,
-  features: { killScope: 'any', canEdit: true },
+  features: { killScope: 'any', canEdit: true, updates: false },
+  update: null,
   tab: 'services',
   apps: [],
   rawApps: new Map(),
@@ -198,6 +200,7 @@ function showLogin() {
   ($<HTMLFormElement>('login-form').elements.namedItem('password') as HTMLInputElement).value = '';
   if ($<HTMLDialogElement>('editor').open) $<HTMLDialogElement>('editor').close();
   if ($<HTMLDialogElement>('details-dialog').open) $<HTMLDialogElement>('details-dialog').close();
+  if ($<HTMLDialogElement>('update-dialog').open) $<HTMLDialogElement>('update-dialog').close();
 }
 
 function showDashboard() {
@@ -205,6 +208,8 @@ function showDashboard() {
   $('dashboard').hidden = false;
   $('add-service').hidden = !state.features.canEdit;
   $('settings').hidden = !state.features.canEdit;
+  $('updates').hidden = !state.features.updates;
+  renderUpdates();
   selectTab(state.tab);
 }
 
@@ -221,8 +226,9 @@ async function refresh(): Promise<void> {
   clearTimeout(timer);
   try {
     if (state.tab === 'services') {
-      const [{ apps, pollSeconds }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
+      const [{ apps, pollSeconds, update }, config] = await Promise.all([api('/api/apps'), api('/api/config')]);
       state.apps = apps;
+      if (!installWatch) setUpdate(update);
       if (pollSeconds) state.pollMs = pollSeconds * 1000; // changed in Settings, here or on another device
       state.rawApps = new Map((config.apps as StoredApp[]).map((a) => [a.id, a]));
       renderServices();
@@ -239,7 +245,7 @@ async function refresh(): Promise<void> {
     const { status, message } = err as ApiError;
     if (status !== 401) banner(status ? message : `Cannot reach the server: ${message}`);
   }
-  if (!$('dashboard').hidden) timer = setTimeout(refresh, state.pollMs);
+  if (!$('dashboard').hidden && !installWatch) timer = setTimeout(refresh, state.pollMs); // an install being followed does its own asking
 }
 
 // ---------- services ----------
@@ -823,6 +829,138 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- updates ----------
+
+// What the server says about new versions arrives with every refresh of the services. Installing is the server's doing:
+// it downloads and checks the new version, quits and starts again, which signs everyone out.
+
+let installWatch: Promise<void> | null = null; // set while an install is being followed
+
+function setUpdate(update: UpdateStatus | null): void {
+  state.update = update;
+  renderUpdates();
+}
+
+function when(ms: number): string {
+  return new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function safeLink(a: HTMLElement, url: string | undefined): void {
+  const ok = url !== undefined && new URL(url).protocol === 'https:';
+  a.hidden = !ok;
+  if (ok) a.setAttribute('href', url);
+}
+
+function renderUpdates(): void {
+  const u = state.update;
+  const button = $('updates');
+  button.hidden = !state.features.updates;
+  button.className = u?.available || u?.installing ? 'primary' : '';
+  button.textContent = u?.installing ? `Installing ${u.installing.version}…` : u?.available ? `Update ${u.available.version} available` : 'Updates';
+
+  if (!u) { // the Services tab hasn't been shown yet, which is what brings the status
+    $('update-version').textContent = '';
+    $('update-summary').textContent = 'Not checked yet.';
+    return;
+  }
+  $('update-version').textContent = `This Mac is running Server Monitor ${u.currentVersion}.`;
+  let summary: string;
+  let hint = '';
+  if (u.installing) {
+    summary = `Installing ${u.installing.version}…`;
+    hint = 'The new version is downloaded and checked first. Then Server Monitor quits and starts again, so this page is unavailable for a few moments and you will need to sign in again.';
+  } else if (u.available) {
+    summary = `Version ${u.available.version} is available.`;
+    hint = u.canInstall
+      ? 'Installing downloads it, checks it against the checksum and signature published with the release, replaces the app and starts it again. Your settings and logins are kept, and the old version is moved to the Trash once the new one is running.'
+      : (u.installBlocked ?? '');
+  } else if (u.checking) {
+    summary = 'Checking…';
+  } else if (u.checkedAt) {
+    summary = `You have the newest version. Last checked ${when(u.checkedAt)}.`;
+  } else {
+    summary = 'Not checked yet.';
+  }
+  $('update-summary').textContent = summary;
+  $('update-hint').textContent = hint;
+  $('update-hint').hidden = !hint;
+  $('update-error').textContent = u.error ?? '';
+  safeLink($('update-notes'), u.available?.releaseNotesUrl);
+  safeLink($('update-releases'), u.releasesUrl);
+  const check = $<HTMLButtonElement>('update-check');
+  check.disabled = u.checking || !!u.installing;
+  check.textContent = u.checking ? 'Checking…' : 'Check for updates';
+  const install = $<HTMLButtonElement>('update-install');
+  install.hidden = !u.available || !u.canInstall && !u.installing;
+  install.disabled = !!u.installing;
+  install.textContent = u.installing ? 'Installing…' : `Install ${u.available?.version ?? ''} and restart`;
+}
+
+async function checkForUpdates(): Promise<void> {
+  if (state.update) setUpdate({ ...state.update, checking: true, error: null });
+  try {
+    setUpdate((await api('/api/update/check', { method: 'POST', body: {} })).update);
+  } catch (err) {
+    if (state.update) setUpdate({ ...state.update, checking: false, error: (err as Error).message });
+    else $('update-error').textContent = (err as Error).message;
+  }
+}
+
+async function installUpdate(): Promise<void> {
+  const u = state.update;
+  if (!u?.available || !u.canInstall) return;
+  const version = u.available.version;
+  if (!confirm(`Install Server Monitor ${version} on this Mac? It restarts, so the dashboard is unavailable for a few moments and you will have to sign in again. Services you monitor are not touched.`)) return;
+  try {
+    setUpdate((await api('/api/update/install', { method: 'POST', body: { version } })).update);
+  } catch (err) {
+    if (state.update) setUpdate({ ...state.update, error: (err as Error).message });
+    return;
+  }
+  installWatch = followInstall(version).finally(() => { installWatch = null; });
+}
+
+// Waits for the install to end one way or the other. While the updater downloads, the server still answers, saying so.
+// Then the server goes away and comes back as the new version, with no sessions, so the first answer to be a 401 means
+// it worked. An answer that no longer says "installing" means it failed, and says why.
+async function followInstall(version: string): Promise<void> {
+  clearTimeout(timer);
+  const gaveUpAt = Date.now() + 20 * 60_000;
+  while (Date.now() < gaveUpAt) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    let res: Response;
+    try {
+      res = await fetch('/api/apps', { credentials: 'same-origin' });
+    } catch {
+      continue; // restarting
+    }
+    if (res.status === 401) {
+      showLogin();
+      const note = $('login-note');
+      note.textContent = `Server Monitor was updated to ${version}. Sign in again.`;
+      note.hidden = false;
+      return;
+    }
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.update) {
+      setUpdate(data.update);
+      if (!data.update.installing) break; // the updater gave up: its reason is in the status
+    }
+  }
+  if (state.update && state.update.installing) {
+    setUpdate({ ...state.update, installing: null, error: 'The update is taking much longer than expected. Check on the Mac running Server Monitor.' });
+  }
+  refresh(); // starts polling again
+}
+
+$('updates').addEventListener('click', () => {
+  renderUpdates();
+  $<HTMLDialogElement>('update-dialog').showModal();
+});
+$('update-close').addEventListener('click', () => $<HTMLDialogElement>('update-dialog').close());
+$('update-check').addEventListener('click', checkForUpdates);
+$('update-install').addEventListener('click', installUpdate);
+
 // ---------- wiring ----------
 
 $('add-service').addEventListener('click', () => openEditor(null));
@@ -839,6 +977,7 @@ $<HTMLFormElement>('login-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = (e.target as HTMLFormElement).elements as unknown as { username: HTMLInputElement; password: HTMLInputElement };
   $('login-error').textContent = '';
+  $('login-note').hidden = true;
   try {
     const data = await api('/api/login', {
       method: 'POST',

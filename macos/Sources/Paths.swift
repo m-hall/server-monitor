@@ -76,6 +76,12 @@ enum Paths {
         env["MONITOR_CONFIG"] = configFile.path
         env["MONITOR_CONTROL_SOCKET"] = socket.path
         env["MONITOR_EXIT_ON_STDIN_CLOSE"] = "1"
+        // Lets the dashboard and the iOS app check for updates and install them, as the menu does. A development copy
+        // (SERVER_MONITOR_HOME) never updates itself, so it says nothing and the server doesn't offer.
+        if !isDevOverride, let repository = Updates.repository {
+            env.merge(Updates.serverEnvironment(repository: repository, app: Bundle.main.bundleURL, pid: ProcessInfo.processInfo.processIdentifier,
+                                                backupDirectory: previousVersionDir, log: updateLog)) { _, new in new }
+        }
         if !hasLogin { env["MONITOR_SETUP_TOKEN"] = setupToken } // lets a brand-new install create its login in the browser
         return env
     }

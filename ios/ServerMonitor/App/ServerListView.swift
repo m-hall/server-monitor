@@ -88,6 +88,9 @@ struct ServerRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.profile.displayName).font(.headline)
                 Text(model.headline).font(.subheadline).foregroundStyle(model.needsAttention ? Color.starting : .secondary)
+                if let update = model.updateHeadline {
+                    Label(update, systemImage: "arrow.down.circle").font(.caption).foregroundStyle(Color.accentColor)
+                }
                 Text(model.profile.address).font(.caption).foregroundStyle(.tertiary)
             }
         }

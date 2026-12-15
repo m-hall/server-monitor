@@ -14,6 +14,8 @@ import { createServer } from '../src/server.ts';
 import { ProcessTable } from '../src/procs.ts';
 import { DiskTable, DiskListError } from '../src/disks.ts';
 import type { DiskReader } from '../src/disks.ts';
+import { UpdateManager } from '../src/updates.ts';
+import type { InstallerProcess } from '../src/updates.ts';
 
 const PASSWORD = 'a-long-test-password';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,14 +63,14 @@ const freePort = () =>
   });
 
 // Boots a real HTTPS server on a temp dir and logs in. Returns helpers bound to the session.
-async function boot(t: TestContext, { server = {}, apps = [], procs, disks }: { server?: object; apps?: object[]; procs?: ProcessTable; disks?: DiskTable } = {}) {
+async function boot(t: TestContext, { server = {}, apps = [], procs, disks, updates }: { server?: object; apps?: object[]; procs?: ProcessTable; disks?: DiskTable; updates?: UpdateManager } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'config.json');
   fs.writeFileSync(file, JSON.stringify({ server: { dataDir: 'data', ...server }, apps }));
   const store = new ConfigStore(file);
   const user = { username: 'mia', passwordHash: await hashPassword(PASSWORD) };
-  const srv = createServer({ store, user, procs, disks, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
+  const srv = createServer({ store, user, procs, disks, updates, tls: loadTlsCredentials(store.config.server.tls, store.config.server.dataDir) });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
   t.after(() => srv.close());
   const { port } = srv.address() as net.AddressInfo;
@@ -104,7 +106,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   assert.equal((await request(port, 'GET', '/../config.json')).status, 404);
 
   assert.match(login.headers['set-cookie'][0], /^__Host-session=.+; Path=\/; Secure; HttpOnly; SameSite=Strict/);
-  assert.deepEqual(login.json.features, { killScope: 'any', canEdit: true });
+  assert.deepEqual(login.json.features, { killScope: 'any', canEdit: true, updates: false });
 
   assert.equal((await request(port, 'POST', '/api/login', { body: { username: 'mia', password: 'nope' } })).status, 401);
   assert.equal((await request(port, 'POST', '/api/login', { body: { username: 'x', password: PASSWORD } })).status, 401);
@@ -478,4 +480,110 @@ test('an unreadable process list is reported, not shown as an empty list', async
   const apps = (await get('/api/apps')).json.apps;
   assert.deepEqual(apps.map((a: any) => [a.id, a.status]), [['proc', 'unknown'], ['port', 'offline']]);
   assert.match(apps[0].detail, /Could not read the process list/);
+});
+
+// ---------- updates ----------
+
+function updateManager(t: TestContext, { install = true }: { install?: boolean } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sm-updsrv-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const app = path.join(dir, 'Server Monitor.app');
+  fs.mkdirSync(app);
+  const tag = 'v1.3.0';
+  const release = {
+    tag_name: tag, html_url: `https://github.com/o/r/releases/tag/${tag}`,
+    assets: ['a.dmg', 'a.dmg.sha256'].map((name) => ({ name, browser_download_url: `https://github.com/o/r/releases/download/${tag}/${name}` })),
+  };
+  const started: string[][] = [];
+  const updates = new UpdateManager({
+    currentVersion: '1.2.2', repository: 'o/r', minGapMs: 0, log: () => {},
+    install: install ? { app, pid: 4242, backupDir: path.join(dir, 'prev'), logFile: path.join(dir, 'update.log') } : null,
+    fetch: (async () => new Response(JSON.stringify(release), { status: 200 })) as unknown as typeof fetch,
+    startInstaller: (args) => { started.push(args); return { once() {}, unref() {} } as InstallerProcess; },
+  });
+  return { updates, started };
+}
+
+test('a server that does not look for updates says so, and refuses to be asked', async (t) => {
+  const s = await boot(t);
+  assert.equal(s.login.json.features.updates, false);
+  assert.equal((await s.get('/api/apps')).json.update, null);
+  assert.equal((await s.send('POST', '/api/update/check', {})).status, 404);
+  assert.equal((await s.send('POST', '/api/update/install', { version: '1.3.0' })).status, 404);
+});
+
+test('the update status rides along with the apps, and checking for updates finds the new version', async (t) => {
+  const { updates } = updateManager(t);
+  const s = await boot(t, { updates });
+  assert.equal(s.login.json.features.updates, true);
+  assert.equal((await s.get('/api/me')).json.features.updates, true);
+
+  let apps = await s.get('/api/apps');
+  assert.equal(apps.json.update.currentVersion, '1.2.2');
+  assert.equal(apps.json.update.available, null, 'nothing has been looked for yet');
+
+  const checked = await s.send('POST', '/api/update/check', {});
+  assert.equal(checked.status, 200);
+  assert.deepEqual(checked.json.update.available, { version: '1.3.0', releaseNotesUrl: 'https://github.com/o/r/releases/tag/v1.3.0' });
+  assert.equal(checked.json.update.canInstall, true);
+  apps = await s.get('/api/apps');
+  assert.equal(apps.json.update.available.version, '1.3.0', 'every client sees it at its next refresh');
+  assert.ok(!apps.text.includes('.dmg'), 'the download links are not sent to clients');
+});
+
+test('installing an update starts the updater, once, for the version that was shown', async (t) => {
+  const { updates, started } = updateManager(t);
+  const s = await boot(t, { updates });
+  assert.equal((await s.send('POST', '/api/update/install', { version: '1.3.0' })).status, 409, 'nothing has been found yet');
+  await s.send('POST', '/api/update/check', {});
+
+  const wrong = await s.send('POST', '/api/update/install', { version: '1.2.9' });
+  assert.equal(wrong.status, 409);
+  assert.match(wrong.json.error, /1\.3\.0 is the newest now/);
+  assert.equal(started.length, 0);
+
+  const ok = await s.send('POST', '/api/update/install', { version: '1.3.0' });
+  assert.equal(ok.status, 202);
+  assert.equal(ok.json.update.installing.version, '1.3.0');
+  assert.equal(started.length, 1);
+  assert.equal((await s.get('/api/apps')).json.update.installing.version, '1.3.0', 'clients can tell it is under way');
+
+  const again = await s.send('POST', '/api/update/install', { version: '1.3.0' });
+  assert.equal(again.status, 409);
+  assert.equal(started.length, 1);
+});
+
+test('an update that this server cannot install is still shown, with the reason, and install is refused', async (t) => {
+  const { updates, started } = updateManager(t, { install: false });
+  const s = await boot(t, { updates });
+  const checked = (await s.send('POST', '/api/update/check', {})).json.update;
+  assert.equal(checked.available.version, '1.3.0');
+  assert.equal(checked.canInstall, false);
+  assert.match(checked.installBlocked, /isn't running inside the Server Monitor app/);
+  const refused = await s.send('POST', '/api/update/install', { version: '1.3.0' });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.error, checked.installBlocked);
+  assert.equal(started.length, 0);
+});
+
+test('the update routes need a session, and installing needs the CSRF token and JSON', async (t) => {
+  const { updates, started } = updateManager(t);
+  const s = await boot(t, { updates });
+  await s.send('POST', '/api/update/check', {});
+  assert.equal((await request(s.port, 'POST', '/api/update/check', { body: {} })).status, 401);
+  assert.equal((await request(s.port, 'POST', '/api/update/install', { body: { version: '1.3.0' } })).status, 401);
+  const noToken = await request(s.port, 'POST', '/api/update/install', { body: { version: '1.3.0' }, headers: { Cookie: s.cookie } });
+  assert.equal(noToken.status, 403);
+  const crossSite = await request(s.port, 'POST', '/api/update/install', {
+    body: { version: '1.3.0' }, headers: { Cookie: s.cookie, 'X-CSRF-Token': s.csrf, 'Sec-Fetch-Site': 'cross-site' },
+  });
+  assert.equal(crossSite.status, 403);
+  assert.equal(started.length, 0);
+});
+
+test('server.allowUpdate defaults to on and can be turned off in config.json', async (t) => {
+  const on = await boot(t);
+  assert.equal(on.store.config.server.allowUpdate, true);
+  const off = await boot(t, { server: { allowUpdate: false } });
+  assert.equal(off.store.config.server.allowUpdate, false);
 });

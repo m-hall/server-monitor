@@ -31,6 +31,7 @@ export interface ServerSettings {
   dataDir: string;
   killScope: KillScope;
   allowConfigEdit: boolean;
+  allowUpdate: boolean;
   tls: { certFile: string | null; keyFile: string | null; altNames: string[] };
 }
 
@@ -242,6 +243,8 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
       // "any": quit any of your processes; "apps": only processes of configured apps; "off": never.
       killScope,
       allowConfigEdit: server.allowConfigEdit !== false,
+      // false: the dashboard and the iOS app can look for updates but not install them
+      allowUpdate: server.allowUpdate !== false,
       tls: {
         certFile: resolveOptional(tls.cert),
         keyFile: resolveOptional(tls.key),

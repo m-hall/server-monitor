@@ -5,6 +5,8 @@ import { loadTlsCredentials } from './cert.ts';
 import { createServer } from './server.ts';
 import { createControlServer } from './control.ts';
 import type { ControlServer } from './control.ts';
+import { updatesFromEnvironment } from './updates.ts';
+import pkg from '../package.json' with { type: 'json' };
 
 // Exit codes the macOS app understands.
 const EXIT_NO_LOGIN = 1;
@@ -22,7 +24,10 @@ function main(): void {
     process.exit(EXIT_NO_LOGIN);
   }
   const tls = loadTlsCredentials(config.server.tls, config.server.dataDir);
-  const server = createServer({ store, user, tls, setupToken });
+  // The menu bar app says (in the environment) where to look for new versions and where it is, which is what lets the
+  // dashboard and the iOS app offer "Check for Updates" and "Install and Restart".
+  const updates = updatesFromEnvironment(process.env, pkg.version, config.server.allowUpdate);
+  const server = createServer({ store, user, tls, setupToken, updates });
   const { host, port } = config.server;
 
   let control: ControlServer | null = null;
@@ -31,6 +36,7 @@ function main(): void {
     if (stopping) return;
     stopping = true;
     if (control) control.close();
+    updates?.stop();
     server.close(() => process.exit(0));
     server.closeAllConnections(); // browsers keep connections open, which would stall close()
     setTimeout(() => process.exit(0), 2000).unref();
@@ -51,6 +57,10 @@ function main(): void {
     console.log(`Quit scope: ${config.server.killScope}; editing from web UI: ${config.server.allowConfigEdit ? 'on' : 'off'}`);
     if (tls.selfSigned) console.log('Using a self-signed certificate: your browser will warn once; see README.');
     if (!user) console.log('No login yet: waiting for it to be created from the app (setup mode).');
+    if (updates) {
+      console.log(`Updates: looking in ${updates.repository}; installing from the dashboard ${config.server.allowUpdate ? 'on' : 'off'}`);
+      updates.startAutomaticChecks();
+    }
 
     if (process.env.MONITOR_CONTROL_SOCKET) {
       control = createControlServer({ manager: server.manager, disks: server.disks, settings: config.server, store, tls, needsSetup: () => server.needsSetup() });

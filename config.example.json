@@ -4,7 +4,8 @@
     "port": 8443,
     "sessionHours": 12,
     "killScope": "any",
-    "allowConfigEdit": true
+    "allowConfigEdit": true,
+    "allowUpdate": true
   },
   "apps": [
     {

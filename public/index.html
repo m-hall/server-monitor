@@ -16,6 +16,7 @@
       <h1>Server Monitor</h1>
       <label>Username <input name="username" autocomplete="username" required autofocus></label>
       <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <p id="login-note" class="hint" role="status" hidden></p>
       <p id="login-error" class="error" role="alert"></p>
       <button type="submit" class="primary">Sign in</button>
     </form>
@@ -26,6 +27,7 @@
       <h1>Server Monitor</h1>
       <div class="meta">
         <span id="updated"></span>
+        <button id="updates" type="button" hidden>Updates</button>
         <button id="settings" type="button" hidden>Settings</button>
         <a class="button" href="/account">Account</a>
         <button id="logout" type="button">Sign out</button>
@@ -193,6 +195,24 @@
         <span class="spacer"></span>
         <button id="settings-cancel" type="button">Cancel</button>
         <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="update-dialog">
+    <form id="update-form" method="dialog">
+      <h2>Updates</h2>
+      <p id="update-version" class="hint"></p>
+      <p id="update-summary"></p>
+      <p id="update-hint" class="hint" hidden></p>
+      <p id="update-error" class="error" role="alert"></p>
+      <p class="hint"><a id="update-notes" target="_blank" rel="noopener noreferrer" hidden>Release notes</a>
+        <a id="update-releases" target="_blank" rel="noopener noreferrer">All releases</a></p>
+      <div class="actions">
+        <button id="update-check" type="button">Check for updates</button>
+        <span class="spacer"></span>
+        <button id="update-close" type="button">Close</button>
+        <button id="update-install" type="button" class="primary" hidden>Install and restart</button>
       </div>
     </form>
   </dialog>
