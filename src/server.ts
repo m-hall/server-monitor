@@ -130,6 +130,7 @@ const ID = '([a-z0-9][a-z0-9_-]{0,63})';
 const ROUTES = {
   appStart: new RegExp(`^/api/apps/${ID}/start$`),
   appQuit: new RegExp(`^/api/apps/${ID}/quit$`),
+  appIcon: new RegExp(`^/api/apps/${ID}/icon$`),
   disksRefresh: /^\/api\/disks\/refresh$/,
   diskRefresh: /^\/api\/disks\/(disk\d{1,6})\/refresh$/,
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
@@ -361,6 +362,13 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/apps') {
         // the poll rate rides along, so every open dashboard follows a change within one refresh
         return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds, update: updates?.status ?? null });
+      }
+      let icon: RegExpExecArray | null;
+      if ((icon = ROUTES.appIcon.exec(url.pathname))) {
+        const png = await manager.iconOf(icon[1]);
+        if (!png) return send(res, 404, { error: 'No icon' });
+        // Browsers may keep it for a while: it is the same picture for as long as the app is the same.
+        return send(res, 200, png, { type: 'image/png', headers: { 'Cache-Control': 'private, max-age=600' } });
       }
       if (url.pathname === '/api/dashboard') {
         const [system, count, apps, tracked] = await Promise.all([

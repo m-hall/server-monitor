@@ -523,6 +523,18 @@ function renderServices(): void {
   renderDetails();
 }
 
+// The icon of the Mac app a service is, when it is one. Should the picture not come (the app was removed since the
+// last refresh), it goes rather than leave a broken image behind.
+function appIcon(app: AppStatus): HTMLImageElement {
+  const img = el('img', 'app-icon');
+  img.src = `/api/apps/${encodeURIComponent(app.id)}/icon`;
+  img.alt = '';
+  img.width = 28;
+  img.height = 28;
+  img.addEventListener('error', () => img.remove());
+  return img;
+}
+
 function serviceCard(app: AppStatus): HTMLLIElement {
   const li = el('li', `card app ${app.status}`);
   const head = el('div', 'app-head');
@@ -534,6 +546,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   }
   const nickname = el('span', 'nickname', app.nickname);
   nickname.title = 'Nickname';
+  if (app.icon) head.append(appIcon(app));
   head.append(nickname, name, el('div', 'state', app.status));
 
   const info = el('div', 'info');

@@ -345,6 +345,15 @@ buttons (Start, Quit, Force quit, Details, Edit) on it, as icons whose names sho
 memory and uptime; it updates while it's open, and the Processes tab has the same for every process. Start output is written to
 `data/logs/<id>.log`; if the command exits non-zero, the failure shows on the card.
 
+### App icons
+
+A service that is a Mac app shows that app's own icon at the start of its card. Nothing is configured: the app is
+worked out from what the monitor already knows, in this order. First, a running process whose program is inside an
+app (`/Applications/Plex.app/Contents/MacOS/Plex`). Then the start command, if it opens one (`open -a Plex`, or
+`open /Applications/Plex.app`). Last, an installed app named like the process to watch. It looks in `/Applications`,
+`/Applications/Utilities`, `/System/Applications` and `~/Applications`. A service that is not an app (a web server, a
+database) has no icon. The icons are drawn by macOS itself, so they match Finder's, and are made once per app.
+
 ### Adding a service
 
 Press **Add service**, or find the program on the **Processes** tab and press **Monitor**. That fills in the name,

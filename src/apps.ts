@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { AppIcons } from './appicons.ts';
 import { runCheck } from './checks.ts';
 import type { AppStatus, LastStart, Matcher, ProcessSummary, Status } from './api.ts';
 import type { App, ConfigStore } from './config.ts';
@@ -37,13 +38,15 @@ class AppManager {
   store: ConfigStore;
   procs: ProcessTable;
   logDir: string;
+  icons: AppIcons;
   state: Map<string, StartState>;
   cache: Map<string, { at: number; promise: Promise<AppStatus> }>;
 
-  constructor(store: ConfigStore, procs: ProcessTable, dataDir: string) {
+  constructor(store: ConfigStore, procs: ProcessTable, dataDir: string, icons = new AppIcons()) {
     this.store = store; // ConfigStore: apps can change at runtime
     this.procs = procs;
     this.logDir = path.join(dataDir, 'logs');
+    this.icons = icons;
     this.state = new Map(); // id -> { startedAt, lastStart }
     this.cache = new Map(); // id -> { at, promise }; per app, so asking for only some apps never leaves the others missing
   }
@@ -82,6 +85,28 @@ class AppManager {
     return app.check.type === 'process' ? app.check : app.process;
   }
 
+  // The Mac app this service is, if it is one, going by its running processes first and what it is set up with after.
+  bundleOf(app: App, running: Proc[]): string | null {
+    return this.icons.bundleFor({ programs: running.map((p) => p.path), matcher: this.matcherFor(app), start: app.start });
+  }
+
+  // The service's icon as a PNG, or null when it is not an app (or its icon can't be drawn).
+  async iconOf(id: string): Promise<Buffer | null> {
+    const app = this.get(id);
+    if (!app) return null;
+    const matcher = this.matcherFor(app);
+    let running: Proc[] = [];
+    if (matcher) {
+      try {
+        running = (await this.procs.matching(matcher)).filter((p) => !p.flags.includes('zombie'));
+      } catch (err) {
+        if (!(err instanceof ProcessListError)) throw err;
+      }
+    }
+    const bundle = this.bundleOf(app, running);
+    return bundle ? this.icons.png(bundle) : null;
+  }
+
   async statusOf(app: App): Promise<AppStatus> {
     const matcher = this.matcherFor(app);
     let procs: Proc[] = [];
@@ -97,7 +122,7 @@ class AppManager {
     // A process check can't be evaluated without the process list; say so rather than claiming "offline".
     if (procError && app.check.type === 'process') {
       return {
-        id: app.id, name: app.name, nickname: nicknameOf(app), description: app.description, observeOnly: app.observeOnly, status: 'unknown', detail: procError,
+        id: app.id, name: app.name, nickname: nicknameOf(app), description: app.description, observeOnly: app.observeOnly, status: 'unknown', detail: procError, icon: this.bundleOf(app, []) !== null,
         canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
       };
     }
@@ -129,6 +154,7 @@ class AppManager {
       observeOnly: app.observeOnly,
       status,
       detail,
+      icon: this.bundleOf(app, health.running) !== null,
       canStart: Boolean(app.start),
       canQuit: health.running.length > 0,
       processes: health.running.slice(0, 10).map(summarize),

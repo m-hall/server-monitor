@@ -91,6 +91,7 @@ export interface AppStatus {
   observeOnly: boolean;
   status: Status;
   detail: string;
+  icon: boolean; // the service is a Mac app whose icon can be fetched from /api/apps/<id>/icon
   canStart: boolean;
   canQuit: boolean;
   processes: ProcessSummary[];

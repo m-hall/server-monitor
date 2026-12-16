@@ -648,3 +648,22 @@ test('server.allowUpdate defaults to on and can be turned off in config.json', a
   const off = await boot(t, { server: { allowUpdate: false } });
   assert.equal(off.store.config.server.allowUpdate, false);
 });
+
+test('a service that is a Mac app gets its icon; one that is not gets none', { skip: process.platform !== 'darwin' || !fs.existsSync('/System/Applications/Calculator.app') }, async (t) => {
+  const { get, port } = await boot(t, {
+    apps: [
+      { id: 'calc', name: 'Calculator', check: { type: 'port', port: await freePort() }, start: `open -a '/System/Applications/Calculator.app'` },
+      { id: 'plain', name: 'Plain', check: { type: 'port', port: await freePort() }, start: 'true' },
+    ],
+  });
+  const list = (await get('/api/apps')).json.apps;
+  assert.deepEqual(list.map((a: any) => [a.id, a.icon]), [['calc', true], ['plain', false]]);
+
+  assert.equal((await request(port, 'GET', '/api/apps/calc/icon')).status, 401, 'not for anyone who is not signed in');
+  const png = await get('/api/apps/calc/icon');
+  assert.equal(png.status, 200);
+  assert.equal(png.headers['content-type'], 'image/png');
+  assert.match(png.headers['cache-control'], /max-age/);
+  assert.equal((await get('/api/apps/plain/icon')).status, 404);
+  assert.equal((await get('/api/apps/missing/icon')).status, 404);
+});
