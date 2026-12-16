@@ -500,7 +500,9 @@ function serviceCard(app: AppStatus): HTMLLIElement {
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
   }
-  head.append(name, el('div', 'state', app.status));
+  const nickname = el('span', 'nickname', app.nickname);
+  nickname.title = 'Nickname';
+  head.append(nickname, name, el('div', 'state', app.status));
 
   const info = el('div', 'info');
   if (app.description) info.append(el('div', 'sub', app.description));
@@ -508,9 +510,6 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   if (app.lastStart && app.lastStart.failed) info.append(el('div', 'sub failed', app.lastStart.message));
 
   const actions = el('div', 'actions-row');
-  const nickname = el('span', 'nickname', app.nickname);
-  nickname.title = 'Nickname';
-  actions.append(nickname);
   const quitAllowed = state.features.killScope !== 'off';
   if (app.status === 'offline' && app.canStart) actions.append(iconButton('start', 'Start', 'primary', () => startApp(app)));
   if (app.status !== 'offline' && app.canQuit && quitAllowed) {
