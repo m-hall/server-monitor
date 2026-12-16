@@ -98,7 +98,6 @@ dialog label.symbol-choice.symbol-auto { justify-content: flex-start; height: au
 .name { font-weight: 600; }
 .sub { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
 .sub.failed { color: var(--offline); }
-.state { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 
 /* ---- tabs, toolbars, forms ---- */
 main#dashboard { max-width: 960px; }
@@ -115,7 +114,7 @@ input, select, textarea {
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 0.9rem; }
 button.danger { background: var(--offline); border-color: var(--offline); color: #fff; }
 button.small { padding: 4px 10px; font-size: 0.85rem; }
-.actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
+.actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; flex: none; }
 :is(.actions-row, .disk-head) button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
 button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tooltip {

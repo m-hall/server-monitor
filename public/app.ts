@@ -578,7 +578,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   }
   const picture = serviceIcon(app);
   if (picture) head.append(picture);
-  head.append(name, el('div', 'state', app.status));
+  head.append(name);
 
   const info = el('div', 'info');
   if (app.description) info.append(el('div', 'sub', app.description));
@@ -595,7 +595,8 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   actions.append(iconButton('details', 'Details', '', () => openDetails(app)));
   if (state.features.canEdit) actions.append(iconButton('edit', 'Edit', '', () => openEditor(state.rawApps.get(app.id))));
 
-  li.append(head, info, actions);
+  head.append(actions);
+  li.append(head, info);
   return li;
 }
 
