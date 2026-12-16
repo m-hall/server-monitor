@@ -12,20 +12,25 @@ struct DisksView: View {
             if !model.hasLoadedDisks {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List {
-                    Section {
-                        Toggle("Show system volumes", isOn: $showSystem)
-                    } footer: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(count)
-                            if let refresh = model.disksRefresh { RefreshSchedule(refresh: refresh) }
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        Card {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Toggle("Show system volumes", isOn: $showSystem)
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text(count).font(.footnote).foregroundStyle(.secondary)
+                                    Spacer(minLength: 0)
+                                    if let refresh = model.disksRefresh { RefreshedLabel(refresh: refresh) }
+                                }
+                            }
+                        }
+                        ForEach(model.disks) { drive in
+                            DiskCard(model: model, drive: drive, showSystem: showSystem) { sheet = .limits(drive) }
                         }
                     }
-                    ForEach(model.disks) { drive in
-                        DiskSection(model: model, drive: drive, showSystem: showSystem) { sheet = .limits(drive) }
-                    }
+                    .padding()
                 }
-                .listStyle(.insetGrouped)
+                .background(Color(.systemGroupedBackground))
                 .refreshable { await model.refreshDisks() }
             }
         }
@@ -45,70 +50,101 @@ struct DisksView: View {
         let volumes = model.disks.flatMap(\.volumes)
         let mounted = volumes.filter(\.mounted).count
         if model.disks.isEmpty { return "No disks found." }
-        return "\(model.disks.count) disk\(model.disks.count == 1 ? "" : "s"), \(mounted) of \(volumes.count) volumes mounted. The server reads its disks once an hour; refresh to see a change now."
+        return "\(model.disks.count) disk\(model.disks.count == 1 ? "" : "s"), \(mounted) of \(volumes.count) volumes mounted"
     }
 }
 
-/// When the whole list was last read, how often that happens, and the time to the next one, counted down every second.
-private struct RefreshSchedule: View {
+/// When the whole list was last read. Tap it for how often that happens and the time to the next one, counted down.
+private struct RefreshedLabel: View {
     let refresh: DisksRefresh
+    @State private var showing = false
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let left = refresh.next.timeIntervalSince(context.date)
-            Text("Last full refresh \(refresh.at.formatted(date: .omitted, time: .standard)). Every \(Format.refreshEvery(seconds: refresh.every)), when the list is next asked for; "
-                 + (left > 0 ? "next in \(Format.countdown(seconds: left))." : "due on the next request."))
+        Button { showing = true } label: {
+            Text("Refreshed \(refresh.at.formatted(date: .omitted, time: .standard))").font(.footnote)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHint("Says how often the list is read again")
+        .infoPopover(isPresented: $showing) {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let left = refresh.next.timeIntervalSince(context.date)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("The whole list is read again every \(Format.refreshEvery(seconds: refresh.every)), when it is next asked for.")
+                    Text(left > 0 ? "Next refresh in \(Format.countdown(seconds: left))" : "Next refresh: due, on the next request")
+                        .foregroundStyle(.secondary)
+                }
+                .font(.subheadline)
+            }
         }
     }
 }
 
-struct DiskSection: View {
+/// A drive as a card whose border is the colour of its zone: its symbol and name, the space it uses, and its volumes. A
+/// drive with a nickname of its own is shown by it, and its real name goes small in the card's bottom right corner, before
+/// the drive's id.
+struct DiskCard: View {
     let model: ServerModel
     let drive: DiskDriveStatus
     let showSystem: Bool
     let limits: () -> Void
 
     private var busy: Bool { model.busy.contains(drive.id) }
+    private var checked: String { Date(timeIntervalSince1970: drive.checkedAt / 1000).formatted(date: .omitted, time: .standard) }
 
     var body: some View {
         let volumes = drive.volumes.filter { showSystem || !$0.system }
         let hidden = drive.volumes.count - volumes.count
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(drive.label)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Nickname \(drive.label)")
-                    Text(drive.name).font(.headline)
-                    Spacer(minLength: 0)
-                }
-                FlowBadges(drive: drive)
-                Text("\(drive.id) · \(Format.bytes(drive.sizeBytes)) · checked \(Date(timeIntervalSince1970: drive.checkedAt / 1000).formatted(date: .omitted, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
-                space
-                HStack(spacing: 10) {
-                    if model.canEdit { Button("Limits", action: limits).buttonStyle(.bordered) }
-                    Button { Task { await model.refreshDisk(drive) } } label: { Text("Refresh") }
-                        .buttonStyle(.bordered)
-                        .disabled(busy)
-                    if busy { ProgressView() }
-                }
-                .controlSize(.small)
-            }
-            .padding(.vertical, 4)
-
-            if volumes.isEmpty {
-                Text(hidden > 0 ? "Only system volumes (\(hidden) hidden)." : "No volumes on this disk.").font(.footnote).foregroundStyle(.secondary)
-            }
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            FlowBadges(drive: drive)
+            space
             ForEach(volumes) { volume in
+                Divider()
                 VolumeRow(volume: volume, busy: model.busy.contains(volume.id)) { mount in
                     Task { await model.setMounted(volume, of: drive, mount: mount) }
                 }
             }
-            if hidden > 0 && !volumes.isEmpty {
-                Text("\(hidden) system volume\(hidden == 1 ? "" : "s") hidden.").font(.caption).foregroundStyle(.secondary)
+            foot(note: volumes.isEmpty
+                 ? (hidden > 0 ? "Only system volumes (\(hidden) hidden)." : "No volumes on this disk.")
+                 : hidden > 0 ? "\(hidden) system volume\(hidden == 1 ? "" : "s") hidden." : "")
+        }
+        .statusCard(drive.zone?.color ?? .secondary, padding: EdgeInsets(top: 15, leading: 15, bottom: 15, trailing: 15))
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 10) {
+            SymbolGlyph(choice: drive.symbolChoice)
+            HStack(spacing: 6) {
+                if !drive.hasCustomNickname {
+                    Text(drive.label)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Nickname \(drive.label)")
+                }
+                Text(drive.hasCustomNickname ? drive.label : drive.name).font(.headline)
             }
+            Spacer(minLength: 8)
+            Text(Format.bytes(drive.sizeBytes)).font(.subheadline).foregroundStyle(.secondary)
+            if model.canEdit { IconButton(systemName: "pencil", label: "Edit", action: limits) }
+            if busy {
+                ProgressView().frame(width: 30, height: 28)
+            } else {
+                IconButton(systemName: "arrow.clockwise", label: "Refresh") { Task { await model.refreshDisk(drive) } }
+                    .accessibilityHint("Reads this disk again. Checked \(checked).")
+                    .contextMenu { Text("Checked \(checked)") }
+            }
+        }
+    }
+
+    /// The line at the card's foot: a note about the volumes on the left, and on the right a nicknamed drive's own name and,
+    /// last, the drive's id.
+    private func foot(note: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            if !note.isEmpty { Text(note).font(.footnote).foregroundStyle(.secondary) }
+            Spacer(minLength: 0)
+            Text([drive.hasCustomNickname ? drive.name : "", drive.id].filter { !$0.isEmpty }.joined(separator: " · "))
+                .font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.trailing)
         }
     }
 
@@ -140,6 +176,11 @@ struct FlowBadges: View {
         let labels = [drive.internal ? "internal" : "external", drive.solidState.map { $0 ? "SSD" : "hard drive" }, drive.protocol].compactMap { $0 }.filter { !$0.isEmpty }
         HStack(spacing: 6) {
             ForEach(labels, id: \.self) { Badge($0) }
+            if let raid = drive.raid {
+                Badge(["RAID", raid.level?.lowercased()].compactMap { $0 }.joined(separator: " "))
+                    .accessibilityLabel("A RAID set made of \(raid.members) disk\(raid.members == 1 ? "" : "s"), shown as one drive")
+                if let status = raid.status, status != "Online" { Badge(status) }
+            }
             if drive.tracked { Badge("tracked", color: .accentColor) }
         }
     }

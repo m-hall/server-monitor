@@ -82,6 +82,7 @@ struct StoredCheck: Codable, Equatable, Sendable {
 struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
+    var symbol: String?   // left out for the app's own icon (if it is an app); else the id of one of `Symbols.service`
     var description: String?
     var check: StoredCheck
     var process: Matcher?
@@ -90,10 +91,11 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     var startGraceSeconds: Int?
     var observeOnly: Bool?
 
-    init(id: String, name: String, description: String? = nil, check: StoredCheck, process: Matcher? = nil, start: String? = nil,
-         cwd: String? = nil, startGraceSeconds: Int? = nil, observeOnly: Bool? = nil) {
+    init(id: String, name: String, symbol: String? = nil, description: String? = nil, check: StoredCheck, process: Matcher? = nil,
+         start: String? = nil, cwd: String? = nil, startGraceSeconds: Int? = nil, observeOnly: Bool? = nil) {
         self.id = id
         self.name = name
+        self.symbol = symbol
         self.description = description
         self.check = check
         self.process = process
@@ -104,13 +106,14 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     }
 
     private enum Keys: String, CodingKey {
-        case id, name, description, check, process, start, cwd, startGraceSeconds, observeOnly
+        case id, name, symbol, description, check, process, start, cwd, startGraceSeconds, observeOnly
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol)
         description = try c.decodeIfPresent(String.self, forKey: .description)
         check = try c.decode(StoredCheck.self, forKey: .check)
         process = try c.decodeIfPresent(Matcher.self, forKey: .process)
@@ -146,11 +149,15 @@ struct AppStatus: Codable, Equatable, Identifiable, Sendable {
     var observeOnly: Bool
     var status: ServiceStatus
     var detail: String
+    var symbol: String? = nil   // the symbol chosen for it (shown instead of any app icon); missing from a server from before symbols
+    var icon: Bool? = nil       // the service is a Mac app whose icon can be fetched (`ServerClient.appIcon`)
     var canStart: Bool
     var canQuit: Bool
     var processes: [ProcessSummary]
     var lastStart: LastStart?
     var checkedAt: Double
+
+    var hasAppIcon: Bool { icon ?? false }
 }
 
 /// One row of the process list.
@@ -245,6 +252,7 @@ struct DiskDriveStatus: Codable, Equatable, Identifiable, Sendable {
     var `internal`: Bool
     var solidState: Bool?
     var `protocol`: String
+    var raid: Raid? = nil    // set when this is a RAID set: one drive, however many disks it is made of
     var key: String          // what the drive's limits are filed under
     var usedBytes: Int64?    // nil when no volume says
     var usedUnknown: Int     // how many volumes could not say, because they are not mounted
@@ -255,12 +263,27 @@ struct DiskDriveStatus: Codable, Equatable, Identifiable, Sendable {
     var tracked: Bool        // counted in the server's status (the colour of the menu bar icon on the Mac)
     var nickname: String?    // missing from a server older than nicknames; use `label`
     var customNickname: Bool?   // false: `nickname` is the default
+    var symbol: String? = nil      // the symbol chosen for it (an id from `Symbols.disk`); nil: `autoSymbol` is used
+    var autoSymbol: String? = nil  // the one that goes with what the Mac says it is; missing from a server from before symbols
     var zone: SpaceZone?     // nil when the drive's use is not known
     var cloudyFromBytes: Double
     var stormyFromBytes: Double
 
     /// What it is called in a small space: its nickname, as the server worked it out.
     var label: String { nickname ?? Format.defaultNickname(name) }
+
+    /// A drive with a nickname of its own is shown by it; one with the default is shown by its name.
+    var hasCustomNickname: Bool { customNickname ?? false }
+
+    /// What shows beside it: the symbol chosen for it, else the one that goes with what it is.
+    var symbolChoice: SymbolChoice { Symbols.forDisk(symbol ?? autoSymbol) }
+}
+
+/// A RAID set, which the Mac shows as one drive.
+struct Raid: Codable, Equatable, Sendable {
+    var level: String?
+    var status: String?
+    var members: Int
 }
 
 // MARK: - Responses
@@ -356,18 +379,24 @@ struct TrackedDisk: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
     var nickname: String?   // missing from a server older than nicknames; use `label`
+    var symbol: String? = nil   // the one to show for it: the one chosen, or the one that goes with what it is
     var zone: SpaceZone?   // nil when the drive's use is not known
     var usedBytes: Int64?
     var sizeBytes: Int64
 
     var label: String { nickname ?? Format.defaultNickname(name) }
+    var symbolChoice: SymbolChoice { Symbols.forDisk(symbol) }
 }
 
 struct StatusService: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
+    var symbol: String? = nil
+    var icon: Bool? = nil
     var status: ServiceStatus
     var detail: String
+
+    var hasAppIcon: Bool { icon ?? false }
 }
 
 /// Everything that counts toward how the server is doing overall (the same rule as the Mac's menu bar icon), worked out by

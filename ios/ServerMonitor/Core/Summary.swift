@@ -53,3 +53,93 @@ enum Summary {
         return parts.isEmpty ? "Nothing counts toward the status" : parts.joined(separator: " · ")
     }
 }
+
+/// One tile of the Dashboard tab's list of what counts toward the status: a service by its name, or a drive by its nickname.
+struct StatusTile: Identifiable, Equatable, Sendable {
+    enum Source: Equatable, Sendable {
+        case service(StatusService)
+        case drive(TrackedDisk)
+    }
+
+    let source: Source
+
+    var id: String {
+        switch source {
+        case .service(let service): return "service-\(service.id)"
+        case .drive(let disk): return "drive-\(disk.id)"
+        }
+    }
+
+    /// What the tile shows. A name too long for it is cut short, so the whole of it is in `detail` too.
+    var label: String {
+        switch source {
+        case .service(let service): return service.name
+        case .drive(let disk): return disk.label
+        }
+    }
+
+    /// The state in a word, for the tile's border colour to say aloud: "online", "cloudy" ...
+    var state: String {
+        switch source {
+        case .service(let service): return service.status.rawValue
+        case .drive(let disk): return disk.zone?.rawValue ?? "unknown"
+        }
+    }
+
+    /// The whole name, and what there is to say about it.
+    var detail: String {
+        switch source {
+        case .service(let service):
+            return service.detail
+        case .drive(let disk):
+            guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return "use not known" }
+            return Format.used(used, of: disk.sizeBytes)
+        }
+    }
+
+    var title: String {
+        switch source {
+        case .service(let service): return service.name
+        case .drive(let disk): return "\(disk.name) (drive)"
+        }
+    }
+
+    /// How bad it is: the red ones (offline or stormy) first, then the amber (starting, unresponsive or cloudy), then what
+    /// isn't known, and last the green (online or sunny).
+    var tier: Int {
+        switch source {
+        case .service(let service):
+            switch service.status {
+            case .offline: return 0
+            case .starting, .unresponsive: return 1
+            case .unknown: return 2
+            case .online: return 3
+            }
+        case .drive(let disk):
+            switch disk.zone {
+            case .stormy: return 0
+            case .cloudy: return 1
+            case nil: return 2
+            case .sunny: return 3
+            }
+        }
+    }
+
+    var isDrive: Bool {
+        if case .drive = source { return true }
+        return false
+    }
+}
+
+extension Summary {
+    /// The tiles, the worst first, then services before drives, then by what is shown (as the web dashboard orders them).
+    static func tiles(for status: StatusSummary) -> [StatusTile] {
+        let tiles = status.services.map { StatusTile(source: .service($0)) } + status.disks.map { StatusTile(source: .drive($0)) }
+        return tiles.enumerated().sorted { a, b in
+            if a.element.tier != b.element.tier { return a.element.tier < b.element.tier }
+            if a.element.isDrive != b.element.isDrive { return !a.element.isDrive }
+            let order = a.element.label.localizedStandardCompare(b.element.label)
+            return order != .orderedSame ? order == .orderedAscending : a.offset < b.offset
+        }.map(\.element)
+    }
+}

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// The saved login for one server, which the connection reads whenever it has to sign in again.
 final class CredentialBox: @unchecked Sendable {
@@ -82,6 +83,9 @@ final class ServerModel {
     @ObservationIgnored let client: ServerClient
     /// Told how each look at the server went, so it can notify of anything that got worse.
     @ObservationIgnored weak var alerts: AlertCenter?
+    /// The icons of the Mac apps the services are, as they have been fetched; a service without one has no entry.
+    private(set) var appIcons: [String: UIImage] = [:]
+    @ObservationIgnored private var iconsAsked: Set<String> = []
     @ObservationIgnored private var lastDiskRead = Date.distantPast
     @ObservationIgnored private var installTask: Task<Void, Never>?
 
@@ -281,6 +285,19 @@ final class ServerModel {
         }
     }
 
+    /// Fetches a service's app icon unless that has been done already (or is under way). Whatever the server says now, it
+    /// won't be asked again until the next sign-in: an app's icon only changes when the app does.
+    func loadAppIcon(_ id: String) async {
+        guard appIcons[id] == nil, !iconsAsked.contains(id) else { return }
+        iconsAsked.insert(id)
+        do {
+            if let data = try await client.appIcon(id), let image = UIImage(data: data) { appIcons[id] = image }
+        } catch ServerError.http(let status, _) where status == 404 {
+        } catch {
+            iconsAsked.remove(id) // no answer is not a "no": try again the next time it is shown
+        }
+    }
+
     // MARK: Signing in, and the certificate
 
     /// Signs in with a password typed now, and saves it if the server accepts it.
@@ -303,6 +320,7 @@ final class ServerModel {
         box.credentials = nil
         connection = .signInRequired(nil)
         dashboard = nil; history = DashboardHistory(); apps = []; processes = []; disks = []; disksRefresh = nil; update = nil
+        appIcons = [:]; iconsAsked = []
         installTask?.cancel(); installingVersion = nil; installOutcome = nil; updateProblem = nil
         hasLoadedDashboard = false; hasLoadedServices = false; hasLoadedProcesses = false; hasLoadedDisks = false
         banner = nil
@@ -371,8 +389,8 @@ final class ServerModel {
         pollSeconds = self.polling.servicesInAppSeconds
     }
 
-    func saveDisk(_ drive: DiskDriveStatus, limits: DiskLimits?, tracked: Bool, nickname: String) async throws {
-        try await client.setDisk(key: drive.key, limits: limits, tracked: tracked, nickname: nickname)
+    func saveDisk(_ drive: DiskDriveStatus, limits: DiskLimits?, tracked: Bool, nickname: String, symbol: String) async throws {
+        try await client.setDisk(key: drive.key, limits: limits, tracked: tracked, nickname: nickname, symbol: symbol)
         await refreshDisks()
     }
 

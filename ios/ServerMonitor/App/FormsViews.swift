@@ -26,6 +26,10 @@ struct LimitsView: View {
                 Section {
                     TextField("Nickname", text: $draft.nickname, prompt: Text(Format.defaultNickname(drive.name))).literalInput()
                 }
+                SymbolPickerSection(choices: Symbols.disk, selection: $draft.symbol, automaticNote: Symbols.forDisk(drive.autoSymbol).label,
+                                    hint: "Shown at the start of the drive's card. Left on Automatic, it is a disc for a CD or DVD drive, a stack for a RAID set, a drive on a cable for one outside the Mac, and a hard disk for the rest. Choose another when the Mac can't tell, such as a USB stick.") {
+                    Image(systemName: Symbols.forDisk(drive.autoSymbol).systemName)
+                }
                 CollapsibleSection("☁️ Cloudy and ⛈️ stormy levels", expanded: false) {
                     level("☁️ Cloudy from", $draft.cloudy)
                     level("⛈️ Stormy from", $draft.stormy)
@@ -69,7 +73,7 @@ struct LimitsView: View {
         defer { saving = false }
         do {
             let limits = reset ? nil : try draft.build(driveBytes: drive.sizeBytes)
-            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked, nickname: try draft.buildNickname())
+            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked, nickname: try draft.buildNickname(), symbol: draft.symbol)
             dismiss()
         } catch {
             self.error = error.localizedDescription
@@ -82,6 +86,7 @@ struct PollingView: View {
     let model: ServerModel
     @Environment(\.dismiss) private var dismiss
     @State private var draft: PollingDraft
+    @State private var showSummary = DashboardPreferences.showSummary
     @State private var error: String?
     @State private var saving = false
 
@@ -97,6 +102,9 @@ struct PollingView: View {
                     rate("Services in app refresh rate", $draft.servicesInApp)
                     rate("Services idle refresh rate", $draft.servicesIdle)
                     rate("Disks refresh rate", $draft.disks)
+                }
+                CollapsibleSection("This Device", expanded: true) {
+                    Toggle("Show the status summary on the Dashboard tab", isOn: $showSummary)
                 }
                 if let error { Section { FormError(message: error) } }
             }
@@ -131,6 +139,7 @@ struct PollingView: View {
         defer { saving = false }
         do {
             try await model.savePolling(try draft.build())
+            DashboardPreferences.showSummary = showSummary
             dismiss()
         } catch {
             self.error = error.localizedDescription

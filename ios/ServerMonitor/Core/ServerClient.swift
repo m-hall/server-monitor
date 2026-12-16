@@ -220,6 +220,15 @@ actor ServerClient {
     func disks() async throws -> [DiskDriveStatus] { try await diskList().disks }
     func diskList() async throws -> DisksResponse { try await call("GET", "/api/disks", as: DisksResponse.self) }
 
+    /// The icon of the Mac app a service is, as PNG data; nil when the server has none for it (the app was removed since
+    /// the last look).
+    func appIcon(_ id: String) async throws -> Data? {
+        let (data, response) = try await authorized(method: "GET", path: "/api/apps/\(Self.segment(id))/icon")
+        if response.statusCode == 404 { return nil }
+        guard (200..<300).contains(response.statusCode) else { throw Self.failure(response.statusCode, data) }
+        return data
+    }
+
     // MARK: Actions
 
     private struct QuitBody: Encodable { var force: Bool }
@@ -231,6 +240,7 @@ actor ServerClient {
         var limits: DiskLimits?
         var tracked: Bool
         var nickname: String
+        var symbol: String
 
         // `limits: null` is how the server is told to go back to the defaults, so it must be written out.
         func encode(to encoder: Encoder) throws {
@@ -239,9 +249,10 @@ actor ServerClient {
             if let limits { try c.encode(limits, forKey: .limits) } else { try c.encodeNil(forKey: .limits) }
             try c.encode(tracked, forKey: .tracked)
             try c.encode(nickname, forKey: .nickname)
+            try c.encode(symbol, forKey: .symbol)
         }
 
-        private enum CodingKeys: String, CodingKey { case key, limits, tracked, nickname }
+        private enum CodingKeys: String, CodingKey { case key, limits, tracked, nickname, symbol }
     }
 
     private struct InstallBody: Encodable { var version: String }
@@ -297,10 +308,11 @@ actor ServerClient {
         try await call("PUT", "/api/config/polling", body: PollingBody(polling: polling), as: PollingResponse.self).polling
     }
 
-    /// Sets a drive's limits (nil: back to the defaults), whether it is tracked, and its nickname (blank: back to the
-    /// default), in one write.
-    func setDisk(key: String, limits: DiskLimits?, tracked: Bool, nickname: String = "") async throws {
-        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked, nickname: nickname), as: DiskSettingResponse.self)
+    /// Sets a drive's limits (nil: back to the defaults), whether it is tracked, and its nickname and symbol (blank: back
+    /// to the defaults), in one write.
+    func setDisk(key: String, limits: DiskLimits?, tracked: Bool, nickname: String = "", symbol: String = "") async throws {
+        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked, nickname: nickname, symbol: symbol),
+                           as: DiskSettingResponse.self)
     }
 
     /// Changes the login from the account page's form, which answers with a redirect rather than JSON. Every other

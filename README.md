@@ -140,10 +140,14 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
   edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and refresh rates.
 - **Dashboard.** The first tab: how the Mac is doing and what counts toward its status (see "Dashboard tab" below).
   A server older than this tab has no Dashboard tab, and the app opens on Services instead.
-- **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
-  editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
+- **Services.** Each service is a card whose border is the colour of its status, with its app icon or symbol (see "App
+  icons") at the start. **Start**, **Quit** and **Force quit** (the last two ask first) are buttons in its header; tap the card for
+  details with every process, and to edit it. Adding, editing and deleting services, and choosing a **Symbol**. **Monitor** on a
+  process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
-- **Disks.** Zones, volumes, refresh one or all, **Mount** and **Unmount** on each volume, **Show system volumes**, and each drive's limits and tracking (its **Edit** button).
+- **Disks.** Each drive is a card whose border is the colour of its zone, with its symbol (see "Drive symbols"). Zones, volumes,
+  refresh one or all (tap **Refreshed** for how often the list is read again), **Mount** and **Unmount** on each volume,
+  **Show system volumes**, and each drive's nickname, symbol, limits and tracking (its **Edit** button).
 - **Notifications.** The bell button turns on local notifications, with no push service or account involved. Each can be
   switched off: a service that counts toward the status goes offline or stops responding; a tracked drive reaches a worse
   zone (sunny to cloudy, cloudy to stormy); a server can't be connected to (it stops answering, needs you to sign in
@@ -156,7 +160,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 - **Updates.** **⋯ → Check for Updates** shows the version the server runs and whether a newer one exists, with its
   release notes, and can **Install and Restart** it (see "Updating from the dashboard or the iPhone" above). A server
   with a newer version available says so in the list. A server from before this feature existed doesn't offer updates, and the app leaves the item out for it.
-- **Settings and login.** The refresh rates, and **Change Login** (the account page). Both follow what the server allows:
+- **Settings and login.** The refresh rates, whether the Dashboard tab opens with the status summary (kept on the device), and **Change Login** (the account page). What can be changed follows what the server allows:
   with `server.allowConfigEdit` off the app is read-only for services and settings, and `server.killScope` decides which
   quit buttons show.
 

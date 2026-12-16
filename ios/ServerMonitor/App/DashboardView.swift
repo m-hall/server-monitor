@@ -4,6 +4,8 @@ import SwiftUI
 struct DashboardView: View {
     let model: ServerModel
     @Environment(\.scenePhase) private var scenePhase
+    /// Whether the tab opens with the status summary. A choice for this device, made in Settings.
+    @AppStorage(DashboardPreferences.showSummaryKey) private var showSummary = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -11,7 +13,8 @@ struct DashboardView: View {
             if let dashboard = model.dashboard {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        StatusHero(status: dashboard.status)
+                        if showSummary { StatusHero(status: dashboard.status) }
+                        CountedTiles(model: model, status: dashboard.status)
                         SectionTitle(text: "This Mac", detail: [dashboard.system.hostname, dashboard.system.system, dashboard.system.chip]
                             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 280), spacing: 12, alignment: .top)], spacing: 12) {
@@ -23,10 +26,6 @@ struct DashboardView: View {
                             LoadTile(system: dashboard.system)
                             UptimeTile(system: dashboard.system)
                         }
-                        SectionTitle(text: "Counts toward the status", detail: nil)
-                        Text("The services that aren't set to observe only, and the drives that are tracked. They decide the colour of the dot beside the server.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        CountedList(status: dashboard.status)
                     }
                     .padding()
                 }
@@ -58,7 +57,7 @@ private struct SectionTitle: View {
 }
 
 /// A card on the grouped background, which is what every tile and list here sits on.
-private struct Card<Content: View>: View {
+struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -273,48 +272,89 @@ private struct UptimeTile: View {
 
 // MARK: - What counts
 
-private struct CountedList: View {
+/// The services that aren't observe only and the drives that are tracked, each a small tile by its name (a drive by its
+/// nickname) with the colour of its status as the border, the worst first. Tap a tile for its whole name and what it says.
+private struct CountedTiles: View {
+    let model: ServerModel
     let status: StatusSummary
 
     var body: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(status.services) { service in
-                    row(dot: service.status.color, pulsing: service.status == .starting, title: service.name, detail: service.detail, state: service.status.rawValue)
-                }
-                ForEach(status.disks) { disk in
-                    row(dot: disk.zone?.color ?? .secondary, pulsing: false, title: "\(disk.label) (drive)", detail: space(of: disk), state: disk.zone?.rawValue ?? "unknown")
-                }
-                if status.services.isEmpty && status.disks.isEmpty {
-                    note("Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.")
-                }
-                if let error = status.disksError {
-                    note("Tracked drives are left out for now: \(error)", color: .offline)
+        let tiles = Summary.tiles(for: status)
+        VStack(alignment: .leading, spacing: 8) {
+            if !tiles.isEmpty {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8, alignment: .top)], spacing: 8) {
+                    ForEach(tiles) { tile in CountedTile(model: model, tile: tile) }
                 }
             }
-        }
-    }
-
-    private func space(of disk: TrackedDisk) -> String {
-        guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return "How much of this drive is used is not known." }
-        return Format.used(used, of: disk.sizeBytes)
-    }
-
-    private func row(dot: Color, pulsing: Bool, title: String, detail: String, state: String) -> some View {
-        HStack(alignment: .center, spacing: 10) {
-            StatusDot(color: dot, pulsing: pulsing)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body.weight(.medium))
-                Text(detail).font(.footnote).foregroundStyle(.secondary)
+            if tiles.isEmpty {
+                note("Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.")
             }
-            Spacer(minLength: 8)
-            Text(state).font(.caption).textCase(.uppercase).foregroundStyle(.secondary)
+            if let error = status.disksError {
+                note("Tracked drives are left out for now: \(error)", color: .offline)
+            }
         }
-        .padding(.vertical, 8)
-        .accessibilityElement(children: .combine)
     }
 
     private func note(_ text: String, color: Color = .secondary) -> some View {
-        Text(text).font(.footnote).foregroundStyle(color).padding(.vertical, 8)
+        Text(text).font(.footnote).foregroundStyle(color)
+    }
+}
+
+private struct CountedTile: View {
+    let model: ServerModel
+    let tile: StatusTile
+    @State private var showing = false
+
+    private var color: Color {
+        switch tile.source {
+        case .service(let service): return service.status.color
+        case .drive(let disk): return disk.zone?.color ?? .secondary
+        }
+    }
+
+    var body: some View {
+        Button { showing = true } label: {
+            HStack(spacing: 8) {
+                icon
+                Text(tile.label).font(.subheadline).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(.primary)
+            .statusCard(color, pulsing: pulsing, padding: EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(tile.label), \(tile.state)")
+        .accessibilityHint("Shows the details")
+        .infoPopover(isPresented: $showing) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(tile.title).font(.headline)
+                Text(tile.detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var pulsing: Bool {
+        if case .service(let service) = tile.source { return service.status == .starting }
+        return false
+    }
+
+    @ViewBuilder
+    private var icon: some View {
+        switch tile.source {
+        case .service(let service):
+            ServiceIcon(model: model, id: service.id, symbol: service.symbol, hasAppIcon: service.hasAppIcon, size: 20)
+        case .drive(let disk):
+            SymbolGlyph(choice: disk.symbolChoice, size: 20)
+        }
+    }
+}
+
+/// Choices about how the app looks on this device, kept in its settings.
+enum DashboardPreferences {
+    static let showSummaryKey = "showSummary"
+
+    static var showSummary: Bool {
+        get { UserDefaults.standard.object(forKey: showSummaryKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: showSummaryKey) }
     }
 }

@@ -80,6 +80,201 @@ struct StatusDot: View {
     }
 }
 
+/// A card whose border is the colour of the status it shows (as on the web dashboard), pulsing while that is "starting".
+/// The colour says it for the eye; whoever shows a card says the same in words for VoiceOver.
+struct StatusCardModifier: ViewModifier {
+    var color: Color
+    var pulsing: Bool
+    var padding: EdgeInsets
+    @State private var dim = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.secondarySystemGroupedBackground)))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color, lineWidth: 2).opacity(pulsing && dim ? 0.25 : 1))
+            .animation(pulsing ? .easeInOut(duration: 1).repeatForever(autoreverses: true) : .default, value: dim)
+            .onChange(of: pulsing, initial: true) { _, pulsing in dim = pulsing }
+    }
+}
+
+extension View {
+    func statusCard(_ color: Color, pulsing: Bool = false, padding: EdgeInsets = EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 14)) -> some View {
+        modifier(StatusCardModifier(color: color, pulsing: pulsing, padding: padding))
+    }
+
+    /// A small box of words that opens over this view when `isPresented`, as a speech bubble even on a phone: what the web
+    /// page shows in a tooltip.
+    func infoPopover<Content: View>(isPresented: Binding<Bool>, @ViewBuilder content: @escaping () -> Content) -> some View {
+        popover(isPresented: isPresented) {
+            content()
+                .padding()
+                .frame(maxWidth: 300, alignment: .leading)
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+}
+
+// MARK: - Symbols and icons
+
+/// A symbol drawn at the size of an app icon.
+struct SymbolGlyph: View {
+    var choice: SymbolChoice
+    var size: CGFloat = 28
+
+    var body: some View {
+        Image(systemName: choice.systemName)
+            .font(.system(size: size * 0.72, weight: .regular))
+            .foregroundStyle(.secondary)
+            .frame(width: size, height: size)
+            .accessibilityLabel(choice.label)
+    }
+}
+
+/// The icon of the Mac app a service is, fetched from the server once and kept. Should the picture not come (the app was
+/// removed since the last look), nothing is shown rather than a blank.
+struct AppIconImage: View {
+    let model: ServerModel
+    let id: String
+    var size: CGFloat = 28
+
+    var body: some View {
+        Group {
+            if let image = model.appIcons[id] {
+                Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+            }
+        }
+        .task(id: id) { await model.loadAppIcon(id) }
+    }
+}
+
+/// What shows beside a service: the symbol chosen for it, else the icon of the app it is, else nothing.
+struct ServiceIcon: View {
+    let model: ServerModel
+    let id: String
+    let symbol: String?
+    let hasAppIcon: Bool
+    var size: CGFloat = 28
+
+    var body: some View {
+        if let choice = Symbols.forService(symbol) {
+            SymbolGlyph(choice: choice, size: size)
+        } else if hasAppIcon {
+            AppIconImage(model: model, id: id, size: size)
+        }
+    }
+}
+
+/// A button that shows only an icon, named for VoiceOver and the long-press of a pointer.
+struct IconButton: View {
+    var systemName: String
+    var label: String
+    var tint: Color? = nil
+    var prominent = false
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemName).font(.footnote.weight(.semibold)).frame(width: 18, height: 18)
+        }
+        .buttonStyle(.bordered)
+        .modifier(ProminentIf(prominent))
+        .tint(tint)
+        .controlSize(.small)
+        .accessibilityLabel(label)
+    }
+}
+
+private struct ProminentIf: ViewModifier {
+    var prominent: Bool
+    init(_ prominent: Bool) { self.prominent = prominent }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if prominent { content.buttonStyle(.borderedProminent) } else { content }
+    }
+}
+
+/// A form section for choosing a symbol. It stays folded away until asked for, and says what is chosen on its first line.
+/// "Automatic" is on a line of its own above the symbols, and shows what it would give, so that it can be told from them.
+struct SymbolPickerSection<Automatic: View>: View {
+    let choices: [SymbolChoice]
+    /// The id of the symbol chosen, or blank for Automatic.
+    @Binding var selection: String
+    /// What Automatic comes to, in a few words.
+    let automaticNote: String
+    let hint: String
+    /// A drawing of what Automatic would give, if there is one.
+    @ViewBuilder let automaticIcon: () -> Automatic
+    @State private var expanded = false
+
+    private var chosen: SymbolChoice? { choices.first { $0.id == selection } }
+
+    var body: some View {
+        Section {
+            DisclosureGroup(isExpanded: $expanded) {
+                Button { selection = "" } label: {
+                    HStack(spacing: 10) {
+                        automaticIcon().foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Automatic")
+                            Text(automaticNote).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        if chosen == nil { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.primary)
+                .accessibilityAddTraits(chosen == nil ? .isSelected : [])
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 44), spacing: 8)], spacing: 8) {
+                    ForEach(choices) { choice in
+                        let selected = choice.id == selection
+                        Button { selection = choice.id } label: {
+                            Image(systemName: choice.systemName)
+                                .font(.title3)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .background(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Color.accentColor : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 1))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel(choice.label)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            } label: {
+                HStack {
+                    Text("Symbol")
+                    Spacer()
+                    HStack(spacing: 6) {
+                        if let chosen {
+                            Image(systemName: chosen.systemName)
+                            Text(chosen.label)
+                        } else {
+                            automaticIcon()
+                            Text("Automatic")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                }
+            }
+        } footer: {
+            if expanded { Text(hint) }
+        }
+    }
+}
+
+extension SymbolPickerSection where Automatic == EmptyView {
+    init(choices: [SymbolChoice], selection: Binding<String>, automaticNote: String, hint: String) {
+        self.init(choices: choices, selection: selection, automaticNote: automaticNote, hint: hint) { EmptyView() }
+    }
+}
+
 struct Badge: View {
     var text: String
     var color: Color = .secondary

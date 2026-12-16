@@ -33,6 +33,8 @@ struct ServiceDraft: Equatable {
 
     var id = ""
     var name = ""
+    /// The id of the symbol chosen for the service, or blank for the app's own icon.
+    var symbol = ""
     var description = ""
     var checkType: StoredCheck.Kind = .process
     var checkMatchBy: MatchBy = .name
@@ -60,6 +62,7 @@ struct ServiceDraft: Equatable {
         idEdited = !isNew
         id = app.id
         name = app.name
+        symbol = app.symbol ?? ""
         description = app.description ?? ""
         checkType = app.check.type
         checkMatchBy = app.check.pattern != nil && app.check.pattern != "" ? .pattern : .name
@@ -145,6 +148,7 @@ struct ServiceDraft: Equatable {
         return StoredApp(
             id: id,
             name: name,
+            symbol: clean(symbol),
             description: clean(description),
             check: check,
             process: checkType == .process ? nil : Self.matcher(procMatchBy, procMatchValue),
@@ -218,12 +222,15 @@ struct LimitsDraft: Equatable {
     var stormy: LevelDraft
     var tracked: Bool
     var nickname: String
+    /// The id of the symbol chosen for the drive, or blank for the one that goes with what it is.
+    var symbol: String
 
     init(drive: DiskDriveStatus) {
         cloudy = LevelDraft(level: drive.limits.cloudy)
         stormy = LevelDraft(level: drive.limits.stormy)
         tracked = drive.tracked
         nickname = drive.customNickname == true ? (drive.nickname ?? "") : ""
+        symbol = drive.symbol ?? ""
     }
 
     /// The nickname as it is sent: trimmed, and blank for the default.

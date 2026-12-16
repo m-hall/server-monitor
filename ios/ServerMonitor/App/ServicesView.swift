@@ -30,13 +30,18 @@ struct ServicesView: View {
                     if model.canEdit { Button("Add a Service") { add() }.buttonStyle(.borderedProminent) }
                 }
             } else {
-                List(model.apps) { app in
-                    ServiceRow(model: model, app: app, expanded: expanded.contains(app.id),
-                               toggle: { toggle(app.id) },
-                               quit: { force in quitting = QuitRequest(app: app, force: force) },
-                               edit: { edit(app) })
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 12, alignment: .top)], spacing: 12) {
+                        ForEach(model.apps) { app in
+                            ServiceRow(model: model, app: app, expanded: expanded.contains(app.id),
+                                       toggle: { toggle(app.id) },
+                                       quit: { force in quitting = QuitRequest(app: app, force: force) },
+                                       edit: { edit(app) })
+                        }
+                    }
+                    .padding()
                 }
-                .listStyle(.insetGrouped)
+                .background(Color(.systemGroupedBackground))
                 .refreshable { await model.refreshServices() }
             }
         }
@@ -79,6 +84,8 @@ struct ServicesView: View {
     }
 }
 
+/// A service as a card whose border is the colour of its status, with its icon or symbol and name, and its buttons, along
+/// the top. Tap it for each of its processes.
 struct ServiceRow: View {
     let model: ServerModel
     let app: AppStatus
@@ -89,54 +96,55 @@ struct ServiceRow: View {
 
     private var busy: Bool { model.busy.contains(app.id) }
     private var canStart: Bool { app.status == .offline && app.canStart }
-    private var canQuitUnresponsive: Bool { app.status == .unresponsive && app.canQuit && model.canQuitServices }
+    private var canQuit: Bool { app.status != .offline && app.canQuit && model.canQuitServices }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                StatusDot(color: app.status.color, pulsing: app.status == .starting).padding(.top, 5)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(app.name).font(.headline)
-                        if app.observeOnly { Badge("observe only") }
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 10) {
+                        ServiceIcon(model: model, id: app.id, symbol: app.symbol, hasAppIcon: app.hasAppIcon)
+                        HStack(spacing: 6) {
+                            Text(app.name).font(.headline)
+                            if app.observeOnly { Badge("observe only") }
+                        }
                     }
                     if !app.description.isEmpty { Text(app.description).font(.subheadline).foregroundStyle(.secondary) }
                     Text(app.detail).font(.subheadline).foregroundStyle(.secondary)
                     if let last = app.lastStart, last.failed { Text(last.message).font(.subheadline).foregroundStyle(Color.offline) }
                 }
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 6) {
-                    Text(app.status.rawValue.uppercased()).font(.caption2.weight(.medium)).tracking(0.6).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .rotationEffect(.degrees(expanded ? 90 : 0))
-                }
-            }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: toggle)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityHint(expanded ? "Hides the details" : "Shows the details")
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: toggle)
+                .accessibilityElement(children: .combine)
+                .accessibilityValue(app.status.rawValue)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(expanded ? "Hides the details" : "Shows the details")
 
-            HStack(spacing: 10) {
-                Spacer()
-                if canStart {
-                    Button("Start") { Task { await model.start(app) } }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(busy)
+                HStack(spacing: 6) {
+                    if busy { ProgressView() }
+                    if canStart {
+                        IconButton(systemName: "play.fill", label: "Start", prominent: true) { Task { await model.start(app) } }.disabled(busy)
+                    }
+                    if canQuit {
+                        IconButton(systemName: "power", label: "Quit") { quit(false) }.disabled(busy)
+                        IconButton(systemName: "xmark.circle", label: "Force Quit", tint: .offline) { quit(true) }.disabled(busy)
+                    }
+                    Button(action: toggle) {
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .frame(width: 22, height: 28)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityHidden(true)
                 }
-                if canQuitUnresponsive {
-                    Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
-                    Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
-                }
-                if busy { ProgressView() }
             }
-            .controlSize(.small)
 
             if expanded { details }
         }
-        .padding(.vertical, 4)
+        .statusCard(app.status.color, pulsing: app.status == .starting)
         .animation(.default, value: expanded)
     }
 
@@ -151,15 +159,12 @@ struct ServiceRow: View {
                 .font(.caption.monospaced())
                 .foregroundStyle(p.flags.isEmpty ? Color.primary : Color.offline)
         }
-        HStack(spacing: 10) {
-            if app.canQuit && model.canQuitServices && app.status != .unresponsive {
-                Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
-                Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
+        if model.canEdit && model.storedApps[app.id] != nil {
+            HStack {
+                Spacer()
+                Button("Edit", action: edit).buttonStyle(.bordered).controlSize(.small)
             }
-            Spacer()
-            if model.canEdit && model.storedApps[app.id] != nil { Button("Edit", action: edit).buttonStyle(.bordered) }
         }
-        .controlSize(.small)
     }
 }
 
@@ -205,6 +210,11 @@ struct ServiceEditorView: View {
                 }
 
                 // A new service has to say how to tell it's healthy, so that starts open; the rest is optional.
+                SymbolPickerSection(choices: Symbols.service, selection: $draft.symbol, automaticNote: automaticNote,
+                                    hint: "Shown at the start of the card. Left on Automatic, a service that is a Mac app shows that app's icon and any other shows nothing. A symbol chosen here is shown instead, which helps when services have no icon or their icons look alike.") {
+                    if detected?.hasAppIcon == true, let id = target.original?.id { AppIconImage(model: model, id: id, size: 22) }
+                }
+
                 CollapsibleSection("How do we know it's healthy?", expanded: target.original == nil) {
                     Picker("Check type", selection: $draft.checkType) {
                         Text("A process is running").tag(StoredCheck.Kind.process)
@@ -274,6 +284,14 @@ struct ServiceEditorView: View {
             }
             .onAppear { draft = target.draft }
         }
+    }
+
+    /// The service as the server last reported it, which says whether it is a Mac app with an icon.
+    private var detected: AppStatus? { model.apps.first { $0.id == target.original?.id } }
+
+    private var automaticNote: String {
+        if detected?.hasAppIcon == true { return "the app's own icon" }
+        return target.original == nil ? "the app's own icon, if it is one" : "no app icon found, so none"
     }
 
     @ViewBuilder

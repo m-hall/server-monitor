@@ -198,6 +198,62 @@ var quiet = DashboardHistory()
 quiet.add(noNetwork)
 check(quiet.netIn == [0] && quiet.netOut == [0], "history: a machine without a network reading counts as quiet")
 
+// MARK: - Symbols and icons
+
+let symbolStatusJSON = #"""
+{"apps":[{"id":"db","name":"DB","description":"","observeOnly":false,"status":"online","detail":"","symbol":"database","icon":false,"canStart":false,"canQuit":true,"processes":[],"lastStart":null,"checkedAt":1},
+ {"id":"app","name":"App","description":"","observeOnly":false,"status":"online","detail":"","symbol":null,"icon":true,"canStart":false,"canQuit":true,"processes":[],"lastStart":null,"checkedAt":1},
+ {"id":"old","name":"Old","description":"","observeOnly":false,"status":"online","detail":"","canStart":false,"canQuit":true,"processes":[],"lastStart":null,"checkedAt":1}]}
+"""#
+let symbolApps = decode(AppsResponse.self, symbolStatusJSON)?.apps
+check(symbolApps?[0].symbol == "database" && symbolApps?[0].hasAppIcon == false, "a service says which symbol it was given")
+check(symbolApps?[1].symbol == nil && symbolApps?[1].hasAppIcon == true, "a service that is a Mac app says it has an icon")
+check(symbolApps?[2].symbol == nil && symbolApps?[2].hasAppIcon == false, "a server from before symbols gives none")
+check(decode(StoredApp.self, #"{"id":"a","name":"A","symbol":"mail","check":{"type":"process","name":"x"}}"#)?.symbol == "mail", "a stored service keeps its symbol")
+check(encoded(StoredApp(id: "a", name: "A", symbol: "mail", check: StoredCheck(type: .port, port: 80))) == #"{"check":{"port":80,"type":"port"},"id":"a","name":"A","symbol":"mail"}"#, "a service is sent with its symbol")
+var symbolDraft = ServiceDraft(app: StoredApp(id: "a", name: "A", symbol: "mail", check: StoredCheck(type: .process, name: "x")))
+check(symbolDraft.symbol == "mail" && (try? symbolDraft.build())?.symbol == "mail", "a service's symbol goes into its editor and back out")
+symbolDraft.symbol = ""
+check((try? symbolDraft.build())?.symbol == nil, "Automatic is sent as no symbol, which puts back the app's own icon")
+
+let symbolDriveJSON = nickDriveJSON.replacingOccurrences(of: #""tracked":true,"#, with: #""tracked":true,"raid":{"level":"Mirror","status":"Online","members":2},"symbol":"usb","autoSymbol":"raid","#)
+let symbolDrive = decode(DiskDriveStatus.self, symbolDriveJSON)
+check(symbolDrive?.symbolChoice.id == "usb" && symbolDrive?.raid?.members == 2 && symbolDrive?.raid?.level == "Mirror", "a drive says its symbol, and that it is a RAID set")
+check(decode(DiskDriveStatus.self, symbolDriveJSON.replacingOccurrences(of: #""symbol":"usb""#, with: #""symbol":null"#))?.symbolChoice.id == "raid", "a drive with no symbol chosen shows the one that goes with what it is")
+check(decode(DiskDriveStatus.self, nickDriveJSON)?.symbolChoice.id == "disk" && decode(DiskDriveStatus.self, nickDriveJSON)?.raid == nil, "a server from before symbols gives a drive the hard disk")
+check(LimitsDraft(drive: symbolDrive!).symbol == "usb" && LimitsDraft(drive: drive(.sunny)).symbol == "", "a drive's symbol goes into its editor, and Automatic is blank")
+check(Symbols.forService("nonsense") == nil && Symbols.forService(nil) == nil && Symbols.forService("mail")?.systemName == "envelope", "a symbol this app doesn't know is shown as none")
+check(Symbols.forDisk("nonsense").id == "disk" && Symbols.forDisk(nil).id == "disk", "a drive symbol this app doesn't know is shown as the hard disk")
+
+// The ids and labels are the web dashboard's (public/symbols.ts), which is what the server checks a config file against.
+func webSymbols(_ source: Substring) -> [String] {
+    let regex = try! NSRegularExpression(pattern: #"(?m)^  (\w+): \{\s*label: '([^']*)'"#)
+    let text = String(source)
+    return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
+        func part(_ i: Int) -> String { String(text[Range(match.range(at: i), in: text)!]) }
+        return "\(part(1)) \(part(2))"
+    }
+}
+if let source = try? String(contentsOfFile: FileManager.default.currentDirectoryPath + "/../public/symbols.ts", encoding: .utf8),
+   let split = source.range(of: "export const DISK_SYMBOLS") {
+    check(webSymbols(source[..<split.lowerBound]) == Symbols.service.map { "\($0.id) \($0.label)" }, "the service symbols are the web dashboard's, in its order")
+    check(webSymbols(source[split.lowerBound...]) == Symbols.disk.map { "\($0.id) \($0.label)" }, "the drive symbols are the web dashboard's, in its order")
+} else { print("SKIP  the symbols are not compared with public/symbols.ts (not found)") }
+
+// the tiles of what counts toward the status
+func statusTile(service id: String, _ status: ServiceStatus) -> StatusService { StatusService(id: id, name: id, status: status, detail: "") }
+func statusTile(disk id: String, _ zone: SpaceZone?) -> TrackedDisk { TrackedDisk(id: id, name: id, nickname: id, zone: zone, usedBytes: nil, sizeBytes: 10) }
+let tiled = Summary.tiles(for: StatusSummary(
+    health: .problem, headline: "",
+    services: [statusTile(service: "b", .online), statusTile(service: "a10", .unresponsive), statusTile(service: "a9", .unresponsive), statusTile(service: "c", .offline), statusTile(service: "u", .unknown)],
+    disks: [statusTile(disk: "sunny", .sunny), statusTile(disk: "storm", .stormy), statusTile(disk: "cloud", .cloudy), statusTile(disk: "who", nil)],
+    observeOnly: 0, disksError: nil))
+check(tiled.map(\.label) == ["c", "storm", "a9", "a10", "cloud", "u", "who", "b", "sunny"], "tiles: the worst first, then services before drives, then by name (numbers in order)")
+check(tiled.map(\.id).count == Set(tiled.map(\.id)).count, "tiles: a service and a drive with the same name are two tiles")
+check(tiled.first?.state == "offline" && tiled[1].state == "stormy" && tiled.first?.detail == "", "tiles: say their state in a word")
+check(StatusTile(source: .drive(TrackedDisk(id: "k", name: "Backup", nickname: "bk", zone: .sunny, usedBytes: 400, sizeBytes: 1000))).detail == "400 bytes used of 1.0 KB (40%)"
+      && StatusTile(source: .drive(statusTile(disk: "x", nil))).detail == "use not known", "tiles: a drive's tile says how full it is, when that is known")
+
 // MARK: - Health
 
 check(Summary.health(services: [], disks: []) == .none, "no services: no dot")
@@ -453,6 +509,20 @@ check(everyProcess.count >= myProcesses.count && everyProcess.contains { !$0.min
 let disks = (try? await client.disks()) ?? []
 check(!disks.isEmpty && disks.allSatisfy { !$0.key.isEmpty }, "server: lists the drives")
 
+// service icons and symbols
+check(apps?.apps.allSatisfy { $0.symbol == nil && !$0.hasAppIcon } == true, "server: a service that is no Mac app and has no symbol shows nothing")
+var iconAnswer = "failed"
+do { iconAnswer = try await client.appIcon("always-on") == nil ? "none" : "some" } catch {}
+check(iconAnswer == "none", "server: a service with no icon has none to fetch")
+let symbolled = StoredApp(id: "symbolled", name: "Symbolled", symbol: "database", check: StoredCheck(type: .port, port: 3))
+_ = try? await client.save(symbolled)
+let symbolledBack = (try? await client.apps())?.apps.first { $0.id == "symbolled" }
+let symbolledStored = (try? await client.config())?.apps.first { $0.id == "symbolled" }
+check(symbolledBack?.symbol == "database" && symbolledStored?.symbol == "database", "server: a service's symbol is saved")
+let symbolledStatus = (try? await client.dashboard())?.status.services.first { $0.id == "symbolled" }
+check(symbolledStatus?.symbol == "database" && symbolledStatus?.hasAppIcon == false, "server: and comes with the status")
+try? await client.delete(appID: "symbolled")
+
 // the dashboard tab
 let dashboardNow = try? await client.dashboard()
 check(dashboardNow?.system.cores ?? 0 > 0 && dashboardNow?.system.memory.totalBytes ?? 0 > 0 && dashboardNow?.system.cpu.usedPercent ?? -1 >= 0, "server: says how the machine is doing")
@@ -529,9 +599,15 @@ if let first = disks.first {
     try? await client.setDisk(key: first.key, limits: nil, tracked: false, nickname: "tst")
     let named = (try? await client.disks())?.first { $0.key == first.key }
     check(named?.label == "tst" && named?.customNickname == true, "server: a drive's nickname is saved")
+    try? await client.setDisk(key: first.key, limits: nil, tracked: false, symbol: "usb")
+    let symbolled = (try? await client.disks())?.first { $0.key == first.key }
+    check(symbolled?.symbol == "usb" && symbolled?.symbolChoice.id == "usb" && symbolled?.autoSymbol != nil, "server: a drive's symbol is saved, and it says which one goes with what it is")
+    if case .http(let status, _)? = await failure({ try await client.setDisk(key: first.key, limits: nil, tracked: false, symbol: "nonsense") }) {
+        check(status == 400, "server: refuses a symbol it doesn't have")
+    } else { check(false, "server: refuses a symbol it doesn't have") }
     try? await client.setDisk(key: first.key, limits: nil, tracked: false)
     let reset = (try? await client.disks())?.first { $0.key == first.key }
-    check(reset?.customLimits == false && reset?.tracked == false && reset?.limits == .standard, "server: a drive goes back to the defaults")
+    check(reset?.customLimits == false && reset?.tracked == false && reset?.limits == .standard && reset?.symbol == nil, "server: a drive goes back to the defaults")
     let again = try? await client.refreshDisk(first.id)
     check(again?.id == first.id, "server: refreshes one drive")
     if case .http(let status, _)? = await failure({ try await client.refreshDisk("disk99999") }) { check(status == 404, "server: a drive that isn't there is a 404") } else { check(false, "server: a drive that isn't there is a 404") }
