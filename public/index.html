@@ -101,6 +101,13 @@
       <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
       <p class="hint">Shown at the bottom of the service's card and in place of its name on the Dashboard tab. Left blank, it is
         the first letter of each word of the name (or the first 3 letters, if the name is one word).</p>
+      <fieldset>
+        <legend>Symbol</legend>
+        <div id="symbol-grid" class="symbol-grid" role="radiogroup" aria-label="Symbol"></div>
+        <p class="hint">Shown at the start of the card. Left on Auto, a service that is a Mac app shows that app's icon and
+          any other shows nothing. A symbol chosen here is shown instead, which helps when services have no icon or their icons
+          look alike.</p>
+      </fieldset>
       <label>ID <input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" title="lowercase letters, digits, - and _"></label>
       <label>Description <input name="description" maxlength="200"></label>
 

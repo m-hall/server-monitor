@@ -667,3 +667,12 @@ test('a service that is a Mac app gets its icon; one that is not gets none', { s
   assert.equal((await get('/api/apps/plain/icon')).status, 404);
   assert.equal((await get('/api/apps/missing/icon')).status, 404);
 });
+
+test('a chosen symbol is saved with the service and shown in its status', async (t) => {
+  const { get, send } = await boot(t, { apps: [{ id: 'db', name: 'DB', check: { type: 'port', port: await freePort() } }] });
+  assert.equal((await get('/api/apps')).json.apps[0].symbol, null);
+  assert.equal((await send('PUT', '/api/config/apps/db', { app: { id: 'db', name: 'DB', check: { type: 'port', port: 5432 }, symbol: 'database' } })).status, 200);
+  assert.equal((await get('/api/apps')).json.apps[0].symbol, 'database');
+  assert.equal((await get('/api/config')).json.apps[0].symbol, 'database');
+  assert.equal((await send('PUT', '/api/config/apps/db', { app: { id: 'db', name: 'DB', check: { type: 'port', port: 5432 }, symbol: 'nope' } })).status, 400);
+});

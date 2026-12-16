@@ -354,6 +354,12 @@ app (`/Applications/Plex.app/Contents/MacOS/Plex`). Then the start command, if i
 `/Applications/Utilities`, `/System/Applications` and `~/Applications`. A service that is not an app (a web server, a
 database) has no icon. The icons are drawn by macOS itself, so they match Finder's, and are made once per app.
 
+To choose what a card shows instead, open the service's **Edit** window and pick a **Symbol**: one of 32 outline
+symbols (server, database, globe, mail and so on). A symbol is shown in place of any app icon, so it helps for a service
+that has none, and for services whose icons look alike. **Auto** goes back to the app's own icon, and the button shows the
+icon it would get. It is kept in config.json as `"symbol": "database"`; the symbols and their drawings are in
+`public/symbols.ts`.
+
 ### Adding a service
 
 Press **Add service**, or find the program on the **Processes** tab and press **Monitor**. That fills in the name,

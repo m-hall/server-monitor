@@ -1,3 +1,4 @@
+import { SYMBOLS } from './symbols.js';
 import type { AppStatus, Dashboard, DiskDriveStatus, Health, StatusSummary, SystemStats, UpdateStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
@@ -85,10 +86,14 @@ const ICONS: Record<string, string[]> = {
 };
 
 function icon(name: string): SVGSVGElement {
+  return outline(ICONS[name]);
+}
+
+function outline(paths: string[]): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
-  for (const d of ICONS[name]) {
+  for (const d of paths) {
     const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
     path.setAttribute('d', d);
     svg.append(path);
@@ -523,6 +528,16 @@ function renderServices(): void {
   renderDetails();
 }
 
+// A symbol drawn at the size of an app icon.
+function symbolIcon(paths: string[], label: string): SVGSVGElement {
+  const svg = outline(paths);
+  svg.classList.add('app-icon', 'symbol');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', label);
+  svg.removeAttribute('aria-hidden');
+  return svg;
+}
+
 // The icon of the Mac app a service is, when it is one. Should the picture not come (the app was removed since the
 // last refresh), it goes rather than leave a broken image behind.
 function appIcon(app: AppStatus): HTMLImageElement {
@@ -546,7 +561,10 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   }
   const nickname = el('span', 'nickname', app.nickname);
   nickname.title = 'Nickname';
-  if (app.icon) head.append(appIcon(app));
+  // What was chosen for it, else the app's own icon
+  const symbol = app.symbol ? SYMBOLS[app.symbol] : undefined;
+  if (symbol) head.append(symbolIcon(symbol.paths, symbol.label));
+  else if (app.icon) head.append(appIcon(app));
   head.append(nickname, name, el('div', 'state', app.status));
 
   const info = el('div', 'info');
@@ -954,6 +972,7 @@ interface EditorFields {
   startGraceSeconds: HTMLInputElement;
   observeOnly: HTMLInputElement;
   nickname: HTMLInputElement;
+  symbol: RadioNodeList; // the symbol choices; its value is the chosen one's id, or "" for the app's own icon
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -1000,6 +1019,8 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.cwd.value = src.cwd || '';
   f.startGraceSeconds.value = String(src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds);
   f.observeOnly.checked = Boolean(src.observeOnly);
+  f.symbol.value = src.symbol && SYMBOLS[src.symbol] ? src.symbol : '';
+  showAutomaticSymbol(app ? app.id : null);
   syncEditorGroups();
   $<HTMLDialogElement>('editor').showModal();
   f.name.focus();
@@ -1034,12 +1055,40 @@ function appFromForm(): StoredApp {
     cwd: f.cwd.value.trim() || undefined,
     startGraceSeconds: Number(f.startGraceSeconds.value),
     observeOnly: f.observeOnly.checked,
+    symbol: f.symbol.value || undefined,
   };
   if (type !== 'process') app.process = matcherFrom(f, 'proc');
   return app;
 }
 
 fields().checkType.addEventListener('change', syncEditorGroups);
+
+// The symbol choices: "Automatic" (the app's own icon, when it has one) and one button for each symbol.
+function symbolChoice(value: string, label: string, content: Node): HTMLLabelElement {
+  const choice = el('label', 'symbol-choice');
+  const input = el('input');
+  input.type = 'radio';
+  input.name = 'symbol';
+  input.value = value;
+  input.defaultChecked = value === ''; // what form.reset() goes back to
+  choice.title = label;
+  choice.append(input, content);
+  return choice;
+}
+
+const automaticSlot = el('span', 'symbol-slot', 'Auto');
+const automaticChoice = symbolChoice('', 'Automatic: the app\'s own icon, if it has one', automaticSlot);
+$('symbol-grid').append(
+  automaticChoice,
+  ...Object.entries(SYMBOLS).map(([id, symbol]) => symbolChoice(id, symbol.label, outline(symbol.paths))),
+);
+
+// "Automatic" shows the app icon the service would get, so it can be told from the symbols; with none, it says "Auto".
+function showAutomaticSymbol(id: string | null): void {
+  const app = id === null ? undefined : state.apps.find((a) => a.id === id);
+  if (app && app.icon) automaticSlot.replaceChildren(appIcon(app));
+  else automaticSlot.textContent = 'Auto';
+}
 // What a service with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
 // first 3 letters of a name that is one word.
 function defaultNickname(name: string): string {

@@ -46,6 +46,7 @@ export interface StoredApp {
   id: string;
   name: string;
   nickname?: string; // left out until one is chosen; see defaultNickname() in nickname.ts
+  symbol?: string; // left out for the app's own icon (if it is an app); else the id of one of public/symbols.ts
   description?: string;
   check: {
     type: 'port' | 'http' | 'process';
@@ -91,6 +92,7 @@ export interface AppStatus {
   observeOnly: boolean;
   status: Status;
   detail: string;
+  symbol: string | null; // the symbol chosen for it (an id from public/symbols.ts), which is shown instead of any app icon
   icon: boolean; // the service is a Mac app whose icon can be fetched from /api/apps/<id>/icon
   canStart: boolean;
   canQuit: boolean;

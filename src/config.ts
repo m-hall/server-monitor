@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { DiskLimits, KillScope, Matcher, Polling, SpaceLevel, StoredApp } from './api.ts';
 import { orderProblem } from './limits.ts';
 import { tidyName } from './cert.ts';
+import { SYMBOLS } from '../public/symbols.ts';
 import { MAX_NICKNAME_LENGTH } from './nickname.ts';
 
 // Untrusted JSON (the config file, or a request body): every field is checked before it is used.
@@ -17,6 +18,7 @@ export interface App {
   id: string;
   name: string;
   nickname: string | null; // null: not set, so it's worked out from the name (see nicknameOf)
+  symbol: string | null; // null: not set, so the app's own icon is shown, if it has one
   description: string;
   check: Check;
   process: Matcher | null;
@@ -115,6 +117,13 @@ function validateNickname(value: unknown, where: string): string | null {
   return nickname || null;
 }
 
+// A symbol's id, or null for none (blank means none).
+function validateSymbol(value: unknown, where: string): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !Object.hasOwn(SYMBOLS, value)) fail(`${where} must be one of: ${Object.keys(SYMBOLS).join(', ')}`);
+  return value;
+}
+
 function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (!app || typeof app !== 'object') fail(`${where} must be an object`);
   if (typeof app.id !== 'string' || !ID_RE.test(app.id)) {
@@ -124,6 +133,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   seen.add(app.id);
   if (!str(app.name)) fail(`${where}.name is required`);
   const nickname = validateNickname(app.nickname, `${where}.nickname`);
+  const symbol = validateSymbol(app.symbol, `${where}.symbol`);
   if (app.start !== undefined && app.start !== null && typeof app.start !== 'string') {
     fail(`${where}.start must be a shell command`);
   }
@@ -139,6 +149,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
     id: app.id,
     name: str(app.name),
     nickname,
+    symbol,
     description: str(app.description),
     check,
     // Only needed for port/http checks; a process check already identifies the process.
@@ -156,6 +167,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
 function serializeApp(app: App): StoredApp {
   const out: Partial<StoredApp> = { id: app.id, name: app.name };
   if (app.nickname) out.nickname = app.nickname;
+  if (app.symbol) out.symbol = app.symbol;
   if (app.description) out.description = app.description;
   const check: StoredApp['check'] = { ...app.check };
   if (check.expectStatus === undefined) delete check.expectStatus;

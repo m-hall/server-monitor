@@ -7,6 +7,7 @@ import { AppIcons, bundleOfPath, words } from '../src/appicons.ts';
 import { AppManager } from '../src/apps.ts';
 import { ConfigStore } from '../src/config.ts';
 import { ProcessTable } from '../src/procs.ts';
+import { SYMBOLS } from '../public/symbols.ts';
 import type { Proc } from '../src/procs.ts';
 
 // A folder of empty apps (just enough of a bundle to be taken for one) to look in.
@@ -96,4 +97,30 @@ test('draws the icon of a real app as a PNG', { skip: process.platform !== 'darw
   assert.equal(png.readUInt32BE(16), 128, 'width');
   assert.equal(png.readUInt32BE(20), 128, 'height');
   assert.equal(await new AppIcons().png('/Applications/Does Not Exist.app'), null);
+});
+
+test('a symbol is kept in the file only when one is chosen, and must be one that exists', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-symbol-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'config.json');
+  const store = new ConfigStore(file);
+  const app = { id: 'a', name: 'Alpha', check: { type: 'port', port: 80 } };
+  assert.equal('symbol' in store.upsert('a', app), false);
+  assert.equal(store.apps[0].symbol, null); // not chosen: the app's own icon, if it has one
+  assert.equal('symbol' in store.upsert('a', { ...app, symbol: '' }), false);
+  assert.equal(store.upsert('a', { ...app, symbol: 'database' }).symbol, 'database');
+  assert.equal(new ConfigStore(file).apps[0].symbol, 'database'); // survives a reload
+  assert.equal('symbol' in store.upsert('a', app), false); // choosing "Auto" again clears it
+  assert.throws(() => store.upsert('a', { ...app, symbol: 'nope' }), /symbol must be one of/);
+  assert.throws(() => store.upsert('a', { ...app, symbol: 'constructor' }), /symbol must be one of/);
+  assert.throws(() => store.upsert('a', { ...app, symbol: 5 }), /symbol must be one of/);
+});
+
+test('every symbol has a name and something to draw', () => {
+  for (const [id, symbol] of Object.entries(SYMBOLS)) {
+    assert.match(id, /^[a-z]+$/);
+    assert.ok(symbol.label, `${id} has a label`);
+    assert.ok(symbol.paths.length > 0 && symbol.paths.every((d) => /^M[\d .,a-zA-Z-]+$/.test(d)), `${id} has path data`);
+  }
+  assert.equal(new Set(Object.values(SYMBOLS).map((s) => s.label)).size, Object.keys(SYMBOLS).length, 'no two share a label');
 });
