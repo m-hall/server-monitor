@@ -93,20 +93,20 @@ struct PollingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                CollapsibleSection("Services in app refresh rate (seconds)", expanded: true) {
-                    TextField("Services in app", text: $draft.servicesInAppSeconds).keyboardType(.numberPad)
+                CollapsibleSection("Services in app refresh rate", expanded: true) {
+                    rate("Services in app", $draft.servicesInApp)
                 } footer: {
-                    Text("How often services are checked while a dashboard or this app is open. Services that don't count toward the status are only checked at this rate, and only then.")
+                    Text("How often services are checked while a dashboard or this app is open (up to an hour). Services that don't count toward the status are only checked at this rate, and only then.")
                 }
-                CollapsibleSection("Services idle refresh rate (seconds)", expanded: true) {
-                    TextField("Services idle", text: $draft.servicesIdleSeconds).keyboardType(.numberPad)
+                CollapsibleSection("Services idle refresh rate", expanded: true) {
+                    rate("Services idle", $draft.servicesIdle)
                 } footer: {
-                    Text("How often the Mac's menu bar app checks the services that count toward its status. It does this the whole time the app is running, so a lower number means more background work.")
+                    Text("How often the Mac's menu bar app checks the services that count toward its status (up to an hour). It does this the whole time the app is running, so a lower number means more background work.")
                 }
-                CollapsibleSection("Disks refresh rate (seconds)", expanded: true) {
-                    TextField("Disks", text: $draft.disksSeconds).keyboardType(.numberPad)
+                CollapsibleSection("Disks refresh rate", expanded: true) {
+                    rate("Disks", $draft.disks)
                 } footer: {
-                    Text("How long the list of drives is remembered before it is read in full again, up to 86400 (a day). 3600 is an hour. The refresh buttons on the Disks tab read it any time.")
+                    Text("How long the list of drives is remembered before it is read in full again (up to a day). The refresh buttons on the Disks tab read it any time.")
                 }
                 if let error { Section { FormError(message: error) } }
             }
@@ -119,6 +119,16 @@ struct PollingView: View {
                 }
             }
             .disabled(saving)
+        }
+    }
+
+    private func rate(_ title: String, _ rate: Binding<RateDraft>) -> some View {
+        HStack {
+            TextField(title, text: rate.value).keyboardType(.numberPad)
+            Picker("Unit", selection: rate.unit) {
+                ForEach(RateDraft.Unit.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
+            .labelsHidden()
         }
     }
 

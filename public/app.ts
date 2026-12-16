@@ -1290,26 +1290,41 @@ $<HTMLDialogElement>('editor').addEventListener('close', () => {
 // ---------- settings ----------
 
 const settingsForm = () => $<HTMLFormElement>('settings-form').elements as unknown as {
-  servicesInAppSeconds: HTMLInputElement;
-  servicesIdleSeconds: HTMLInputElement;
-  disksSeconds: HTMLInputElement;
+  servicesInAppValue: HTMLInputElement;
+  servicesInAppUnit: HTMLSelectElement;
+  servicesIdleValue: HTMLInputElement;
+  servicesIdleUnit: HTMLSelectElement;
+  disksValue: HTMLInputElement;
+  disksUnit: HTMLSelectElement;
   showSummary: HTMLInputElement;
 };
+
+// A rate is kept in seconds and shown in the biggest unit that divides it evenly: 3600 is "1 hour", 90 is "90 seconds".
+function showRate(seconds: number, value: HTMLInputElement, unit: HTMLSelectElement): void {
+  const size = [3600, 60].find((s) => seconds % s === 0) ?? 1;
+  value.value = String(seconds / size);
+  unit.value = String(size);
+}
+
+function readRate(value: HTMLInputElement, unit: HTMLSelectElement): number {
+  return Number(value.value) * Number(unit.value);
+}
 
 async function openSettings() {
   $('settings-error').textContent = '';
   try {
     const { polling } = await api('/api/config');
-    settingsForm().servicesInAppSeconds.value = String(polling.servicesInAppSeconds);
-    settingsForm().servicesIdleSeconds.value = String(polling.servicesIdleSeconds);
-    settingsForm().disksSeconds.value = String(polling.disksSeconds);
+    const f = settingsForm();
+    showRate(polling.servicesInAppSeconds, f.servicesInAppValue, f.servicesInAppUnit);
+    showRate(polling.servicesIdleSeconds, f.servicesIdleValue, f.servicesIdleUnit);
+    showRate(polling.disksSeconds, f.disksValue, f.disksUnit);
     settingsForm().showSummary.checked = summaryShown();
   } catch (err) {
     banner(`Could not load settings: ${(err as Error).message}`);
     return;
   }
   $<HTMLDialogElement>('settings-dialog').showModal();
-  settingsForm().servicesInAppSeconds.focus();
+  settingsForm().servicesInAppValue.focus();
 }
 
 $('settings').addEventListener('click', openSettings);
@@ -1323,9 +1338,9 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
       method: 'PUT',
       body: {
         polling: {
-          servicesInAppSeconds: Number(f.servicesInAppSeconds.value),
-          servicesIdleSeconds: Number(f.servicesIdleSeconds.value),
-          disksSeconds: Number(f.disksSeconds.value),
+          servicesInAppSeconds: readRate(f.servicesInAppValue, f.servicesInAppUnit),
+          servicesIdleSeconds: readRate(f.servicesIdleValue, f.servicesIdleUnit),
+          disksSeconds: readRate(f.disksValue, f.disksUnit),
         },
       },
     });

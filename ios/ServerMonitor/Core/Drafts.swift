@@ -268,28 +268,54 @@ extension DiskLimits {
 
 // MARK: - Poll rates
 
+/// One refresh rate as it's typed: a whole number, and whether it counts seconds, minutes or hours.
+struct RateDraft: Equatable {
+    enum Unit: String, CaseIterable, Equatable {
+        case seconds, minutes, hours
+
+        var label: String { rawValue.capitalized }
+        var seconds: Int { self == .hours ? 3600 : self == .minutes ? 60 : 1 }
+    }
+
+    var value: String
+    var unit: Unit
+
+    init(value: String, unit: Unit) {
+        self.value = value
+        self.unit = unit
+    }
+
+    /// Shown in the biggest unit that divides the rate evenly: 3600 is "1 hour", 90 is "90 seconds".
+    init(seconds: Int) {
+        unit = seconds > 0 && seconds % 3600 == 0 ? .hours : seconds > 0 && seconds % 60 == 0 ? .minutes : .seconds
+        value = String(seconds / unit.seconds)
+    }
+
+    /// The rate in seconds, which has to be from 1 second to `max` seconds (`maxText` is how that reads, "1 hour").
+    func build(_ label: String, max: Int, maxText: String) throws -> Int {
+        guard let n = parseWholeNumber(value), n >= 1, n <= max / unit.seconds else {
+            throw ValidationError("\(label) must be a whole number of seconds, minutes or hours, from 1 second to \(maxText).")
+        }
+        return n * unit.seconds
+    }
+}
+
 struct PollingDraft: Equatable {
-    var servicesInAppSeconds: String
-    var servicesIdleSeconds: String
-    var disksSeconds: String
+    var servicesInApp: RateDraft
+    var servicesIdle: RateDraft
+    var disks: RateDraft
 
     init(_ polling: Polling) {
-        servicesInAppSeconds = String(polling.servicesInAppSeconds)
-        servicesIdleSeconds = String(polling.servicesIdleSeconds)
-        disksSeconds = String(polling.disksSeconds)
+        servicesInApp = RateDraft(seconds: polling.servicesInAppSeconds)
+        servicesIdle = RateDraft(seconds: polling.servicesIdleSeconds)
+        disks = RateDraft(seconds: polling.disksSeconds)
     }
 
     func build() throws -> Polling {
-        func seconds(_ text: String, _ label: String, max: Int = 3600) throws -> Int {
-            guard let n = parseWholeNumber(text), (1...max).contains(n) else {
-                throw ValidationError("\(label) must be a whole number of seconds, 1 to \(max).")
-            }
-            return n
-        }
-        return Polling(
-            servicesInAppSeconds: try seconds(servicesInAppSeconds, "The services in app refresh rate"),
-            servicesIdleSeconds: try seconds(servicesIdleSeconds, "The services idle refresh rate"),
-            disksSeconds: try seconds(disksSeconds, "The disks refresh rate", max: 86400)
+        Polling(
+            servicesInAppSeconds: try servicesInApp.build("The services in app refresh rate", max: 3600, maxText: "1 hour"),
+            servicesIdleSeconds: try servicesIdle.build("The services idle refresh rate", max: 3600, maxText: "1 hour"),
+            disksSeconds: try disks.build("The disks refresh rate", max: 86400, maxText: "24 hours")
         )
     }
 }

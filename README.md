@@ -400,7 +400,7 @@ on purpose doesn't leave it orange.
 
 ### How often things are checked
 
-**Settings** (top right of the dashboard) sets three rates, in seconds:
+**Settings** (top right of the dashboard) sets three rates. Each is entered as a number of seconds, minutes or hours (the table gives the range, and they are stored in seconds):
 
 | | Default | Range | |
 | --- | --- | --- | --- |

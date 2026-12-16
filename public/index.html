@@ -188,22 +188,39 @@
     <form id="settings-form" method="dialog" autocomplete="off">
       <h2>Settings</h2>
       <details class="section" open>
-        <summary>How often to check (seconds)</summary>
-        <label>Services in app refresh rate
-          <input name="servicesInAppSeconds" type="number" min="1" max="3600" step="1" required>
-        </label>
-        <p class="hint">How often services are checked while a dashboard or the iPhone app is open. Services that don't
-          count toward the menu bar are only checked at this rate, and only while one is open.</p>
-        <label>Services idle refresh rate
-          <input name="servicesIdleSeconds" type="number" min="1" max="3600" step="1" required>
-        </label>
+        <summary>How often to check</summary>
+        <div class="group">
+          <span class="sub">Services in app refresh rate</span>
+          <div class="level">
+            <input name="servicesInAppValue" type="number" min="1" step="1" required aria-label="Services in app refresh rate">
+            <select name="servicesInAppUnit" aria-label="Services in app refresh rate unit">
+              <option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint">How often services are checked while a dashboard or the iPhone app is open (up to an hour).
+          Services that don't count toward the menu bar are only checked at this rate, and only while one is open.</p>
+        <div class="group">
+          <span class="sub">Services idle refresh rate</span>
+          <div class="level">
+            <input name="servicesIdleValue" type="number" min="1" step="1" required aria-label="Services idle refresh rate">
+            <select name="servicesIdleUnit" aria-label="Services idle refresh rate unit">
+              <option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option>
+            </select>
+          </div>
+        </div>
         <p class="hint">How often the menu bar app checks the services that count toward its status. It does this the
-          whole time the app is running, so a lower number means more background work.</p>
-        <label>Disks refresh rate
-          <input name="disksSeconds" type="number" min="1" max="86400" step="1" required>
-        </label>
-        <p class="hint">How long the list of drives is remembered before it is read in full again (up to a day, 3600 is an
-          hour). Reading it takes a few <code>diskutil</code> calls, and the refresh buttons on the Disks tab read it any time.</p>
+          whole time the app is running (up to an hour), so a lower number means more background work.</p>
+        <div class="group">
+          <span class="sub">Disks refresh rate</span>
+          <div class="level">
+            <input name="disksValue" type="number" min="1" step="1" required aria-label="Disks refresh rate">
+            <select name="disksUnit" aria-label="Disks refresh rate unit">
+              <option value="1">seconds</option><option value="60">minutes</option><option value="3600">hours</option>
+            </select>
+          </div>
+        </div>
+        <p class="hint">How long the list of drives is remembered before it is read in full again (up to a day). Reading it takes a few <code>diskutil</code> calls, and the refresh buttons on the Disks tab read it any time.</p>
       </details>
       <details class="section" open>
         <summary>This browser</summary>
