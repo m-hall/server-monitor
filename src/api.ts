@@ -135,6 +135,7 @@ export interface DiskDrive {
   solidState: boolean | null;
   protocol: string; // "USB", "Apple Fabric" ...
   raid: { level: string | null; status: string | null; members: number } | null; // set when this is a RAID set: one drive, however many disks it is made of
+  optical: boolean; // a CD or DVD drive, or the disc in one
   key: string; // what the drive's limits are filed under: macOS names no drive, so this is its model and size
   usedBytes: number | null; // what all its volumes hold (null when no volume says)
   usedUnknown: number; // how many volumes could not say, because they are not mounted
@@ -160,6 +161,8 @@ export interface DiskDriveStatus extends DiskDrive {
   tracked: boolean; // shown in the menu bar, and counted in the colour of its icon
   nickname: string; // the one that was chosen, or the default
   customNickname: boolean; // false: `nickname` is the default
+  symbol: string | null; // the symbol chosen for it (an id from DISK_SYMBOLS in public/symbols.ts); null: `autoSymbol` is used
+  autoSymbol: string; // the one that goes with what the Mac says it is
   zone: SpaceZone | null; // null when the drive's use is not known
   cloudyFromBytes: number; // the limits worked out for this drive's size
   stormyFromBytes: number;

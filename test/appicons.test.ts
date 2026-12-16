@@ -7,7 +7,7 @@ import { AppIcons, bundleOfPath, words } from '../src/appicons.ts';
 import { AppManager } from '../src/apps.ts';
 import { ConfigStore } from '../src/config.ts';
 import { ProcessTable } from '../src/procs.ts';
-import { SYMBOLS } from '../public/symbols.ts';
+import { DISK_SYMBOLS, SYMBOLS } from '../public/symbols.ts';
 import type { Proc } from '../src/procs.ts';
 
 // A folder of empty apps (just enough of a bundle to be taken for one) to look in.
@@ -117,10 +117,12 @@ test('a symbol is kept in the file only when one is chosen, and must be one that
 });
 
 test('every symbol has a name and something to draw', () => {
-  for (const [id, symbol] of Object.entries(SYMBOLS)) {
+  for (const [id, symbol] of [...Object.entries(SYMBOLS), ...Object.entries(DISK_SYMBOLS)]) {
     assert.match(id, /^[a-z]+$/);
     assert.ok(symbol.label, `${id} has a label`);
     assert.ok(symbol.paths.length > 0 && symbol.paths.every((d) => /^M[\d .,a-zA-Z-]+$/.test(d)), `${id} has path data`);
   }
-  assert.equal(new Set(Object.values(SYMBOLS).map((s) => s.label)).size, Object.keys(SYMBOLS).length, 'no two share a label');
+  for (const set of [SYMBOLS, DISK_SYMBOLS]) {
+    assert.equal(new Set(Object.values(set).map((s) => s.label)).size, Object.keys(set).length, 'no two share a label');
+  }
 });

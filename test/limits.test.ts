@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_LIMITS, orderProblem, thresholds, zoneFor } from '../src/limits.ts';
+import { DISK_SYMBOLS } from '../public/symbols.ts';
+import { DEFAULT_LIMITS, autoDiskSymbol, orderProblem, thresholds, zoneFor } from '../src/limits.ts';
 
 const TB = 1e12;
 
@@ -40,4 +41,14 @@ test('limits: the stormy level must be above the cloudy one', () => {
   assert.equal(orderProblem(mixed, null), null);
   assert.match(orderProblem(mixed, 1 * TB)!, /higher/);
   assert.equal(orderProblem(mixed, 0.5 * TB), null);
+});
+
+test('limits: a drive with no symbol chosen gets the one that goes with what it is', () => {
+  const plain = { optical: false, raid: null, internal: true };
+  assert.equal(autoDiskSymbol(plain), 'disk', 'the usual one');
+  assert.equal(autoDiskSymbol({ ...plain, internal: false }), 'external');
+  assert.equal(autoDiskSymbol({ ...plain, internal: false, optical: true }), 'disc');
+  assert.equal(autoDiskSymbol({ ...plain, internal: true, optical: true }), 'disc');
+  assert.equal(autoDiskSymbol({ ...plain, internal: false, raid: { level: 'Mirror', status: 'Online', members: 2 } }), 'raid');
+  for (const symbol of ['disk', 'external', 'disc', 'raid']) assert.ok(DISK_SYMBOLS[symbol], `${symbol} can be drawn`);
 });

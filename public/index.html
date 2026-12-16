@@ -98,16 +98,7 @@
       <p id="editor-hint" class="hint" hidden></p>
 
       <label>Name <input name="name" required maxlength="80"></label>
-      <details id="symbol-details" class="symbol-picker">
-        <summary><span class="symbol-label">Symbol</span> <span id="symbol-current" class="symbol-current"></span></summary>
-        <div class="symbol-body">
-          <div id="symbol-auto"></div>
-          <div id="symbol-grid" class="symbol-grid" role="radiogroup" aria-label="Symbol"></div>
-          <p class="hint">Shown at the start of the card. Left on Automatic, a service that is a Mac app shows that app's icon
-            and any other shows nothing. A symbol chosen here is shown instead, which helps when services have no icon or
-            their icons look alike.</p>
-        </div>
-      </details>
+      <div id="symbol-picker"></div>
       <label>ID <input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" title="lowercase letters, digits, - and _"></label>
       <label>Description <input name="description" maxlength="200"></label>
 
@@ -248,6 +239,7 @@
       <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
       <p class="hint">Shown at the bottom of the drive's card and in place of its name on the Dashboard tab. Left blank, it is
         the first letter of each word of the name (or the first 3 letters, if the name is one word).</p>
+      <div id="disk-symbol-picker"></div>
       <fieldset>
         <legend>&#9729;&#65039; Cloudy from</legend>
         <div class="level">

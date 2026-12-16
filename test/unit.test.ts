@@ -174,6 +174,31 @@ test('a service\'s nickname, from an older config file, is ignored and dropped w
   }
 });
 
+test('a drive\'s symbol is kept only while one is chosen, is checked, and is left alone by a save that does not mention it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-disk-symbol-'));
+  try {
+    const file = path.join(dir, 'config.json');
+    const store = new ConfigStore(file);
+    const stored = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    const key = 'Stick \u00b7 1000';
+    assert.equal(store.diskSymbol(key), null);
+    assert.equal(store.setDisk(key, { limits: null, tracked: false, symbol: 'usb' }).symbol, 'usb');
+    assert.deepEqual(stored().diskSymbols, { [key]: 'usb' });
+    assert.equal(new ConfigStore(file).diskSymbol(key), 'usb'); // survives a restart
+    store.setDisk(key, { limits: null, tracked: true }); // says nothing of the symbol: it stays
+    assert.equal(store.diskSymbol(key), 'usb');
+    store.setDisk(key, { limits: null, tracked: true, symbol: '' }); // Automatic
+    assert.equal(store.diskSymbol(key), null);
+    assert.equal('diskSymbols' in stored(), false);
+    assert.throws(() => store.setDisk(key, { limits: null, tracked: true, symbol: 'database' }), /symbol must be one of/); // a service's, not a drive's
+    assert.throws(() => store.setDisk(key, { limits: null, tracked: true, symbol: 5 }), /symbol must be one of/);
+    assert.throws(() => normalize({ apps: [], diskSymbols: [] }), /must be an object/);
+    assert.throws(() => normalize({ apps: [], diskSymbols: { x: 'nope' } }), /must be one of/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('apps that do not affect the status are only checked when everything is asked for', async (t) => {
   const hits: Record<string, number> = { counted: 0, dashboard: 0 };
   const server = http.createServer((req, res) => {
@@ -382,7 +407,7 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.equal(store.isTracked(key), false); // drives are not tracked until you say so
 
     const limits = { cloudy: { percent: 60 }, stormy: { bytes: 900e9 } };
-    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true, nickname: null });
+    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true, nickname: null, symbol: null });
     assert.deepEqual(store.diskLimits(key), limits);
     assert.equal(store.isTracked(key), true);
     assert.deepEqual(stored().diskLimits, { [key]: limits });

@@ -58,6 +58,9 @@ export interface DiskInfo {
   BusProtocol?: string;
   VirtualOrPhysical?: string;
   RAIDMaster?: boolean; // this is the virtual disk of a RAID set
+  OpticalDeviceType?: string; // "DVD-ROM" ... : only a CD/DVD/Blu-ray drive says
+  OpticalMediaType?: string;
+  OpticalDriveType?: Record<string, unknown> | string;
 }
 
 export interface Space {
@@ -134,6 +137,12 @@ const macDisks: DiskReader = {
     }
   },
 };
+
+// A CD, DVD or Blu-ray drive: it says so, or its model's name does ("HL-DT-ST DVDRAM GP50NB40").
+const OPTICAL_NAME = /DVD|\bCD-?(ROM|R|RW|DA)?\b|BLU-?RAY|\bBD-/i;
+function isOptical(info: DiskInfo, name: string): boolean {
+  return Boolean(info.OpticalDeviceType || info.OpticalMediaType || info.OpticalDriveType) || OPTICAL_NAME.test(info.MediaName ?? name);
+}
 
 const idNumber = (id: string) => Number(/\d+/.exec(id)?.[0] ?? 0);
 
@@ -273,6 +282,7 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
       solidState,
       protocol,
       raid: raidInfo,
+      optical: isOptical(info, name),
       key: `${name} · ${size}`,
       usedBytes: null, // worked out by fillSpace(), once the volumes have been asked
       usedUnknown: 0,

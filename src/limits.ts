@@ -1,4 +1,5 @@
 import type { DiskDrive, DiskDriveStatus, DiskLimits, SpaceLevel, SpaceZone } from './api.ts';
+import { DISK_SYMBOLS } from '../public/symbols.ts';
 import { defaultNickname } from './nickname.ts';
 
 // A drive's used space is sunny until it reaches the first level, cloudy until the second, and stormy after that.
@@ -41,10 +42,18 @@ export function orderProblem(limits: DiskLimits, driveBytes: number | null): str
   return ordered ? null : 'the stormy level must be higher than the cloudy level';
 }
 
+// The symbol for a drive that has none chosen: a disc for a CD or DVD drive, a stack for a RAID set, a drive on a cable
+// for anything outside the Mac, and the usual hard disk for the rest.
+export function autoDiskSymbol(drive: Pick<DiskDrive, 'optical' | 'raid' | 'internal'>): string {
+  if (drive.optical) return 'disc';
+  if (drive.raid) return 'raid';
+  return drive.internal ? 'disk' : 'external';
+}
+
 // A drive with its limits (its own, or the defaults) and the zone those put it in.
-export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean, nickname: string | null = null): DiskDriveStatus {
+export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean, nickname: string | null = null, symbol: string | null = null): DiskDriveStatus {
   const limits = custom ?? DEFAULT_LIMITS;
   const t = thresholds(limits, drive.sizeBytes);
   const known = drive.usedBytes !== null && drive.sizeBytes > 0;
-  return { ...drive, limits, customLimits: custom !== null, tracked, nickname: nickname ?? defaultNickname(drive.name), customNickname: nickname !== null, zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
+  return { ...drive, limits, customLimits: custom !== null, tracked, nickname: nickname ?? defaultNickname(drive.name), customNickname: nickname !== null, symbol: symbol !== null && Object.hasOwn(DISK_SYMBOLS, symbol) ? symbol : null, autoSymbol: autoDiskSymbol(drive), zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
 }

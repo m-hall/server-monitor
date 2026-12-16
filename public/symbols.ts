@@ -60,3 +60,23 @@ export const SYMBOLS: Record<string, SymbolDrawing> = {
   book: { label: 'Books', paths: ['M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z', 'M20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z'] },
   notes: { label: 'Notes', paths: ['M5 3h14v18H5z', 'M8 8h8', 'M8 12h8', 'M8 16h5'] },
 };
+
+// The same for drives. Which one a drive gets, when none is chosen, is worked out from what the Mac says about it (see
+// autoDiskSymbol() in src/limits.ts); "disk" is the usual one.
+export const DISK_SYMBOLS: Record<string, SymbolDrawing> = {
+  disk: {
+    label: 'Hard disk',
+    paths: ['M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M3 14h18', 'M7 16.5h.01', 'M11 16.5h4'],
+  },
+  ssd: { label: 'SSD', paths: ['M4 6h16v12H4z', 'M8 10h4v4H8z', 'M15 10h2', 'M15 14h2'] },
+  external: {
+    label: 'External drive',
+    paths: ['M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z', 'M8 7h8', 'M9.5 17.5h5'],
+  },
+  usb: { label: 'USB stick', paths: ['M9 2h6v6H9z', 'M7 8h10v14H7z', 'M10.5 4.5h.01', 'M13.5 4.5h.01'] },
+  disc: {
+    label: 'CD / DVD',
+    paths: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z', 'M6.2 8.5A6.5 6.5 0 0 1 10 5.4'],
+  },
+  raid: { label: 'RAID set', paths: ['M3 4h8v16H3z', 'M13 4h8v16h-8z', 'M5.5 17h3', 'M15.5 17h3', 'M7 7.5h.01', 'M17 7.5h.01'] },
+};

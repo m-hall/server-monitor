@@ -1,4 +1,5 @@
-import { SYMBOLS } from './symbols.js';
+import { DISK_SYMBOLS, SYMBOLS } from './symbols.js';
+import type { SymbolDrawing } from './symbols.js';
 import type { AppStatus, Dashboard, DiskDriveStatus, Health, StatusSummary, SystemStats, UpdateStatus, DiskVolume, Features, SpaceLevel, Matcher, Polling, ProcessRow, ProcessSummary, StoredApp } from '../src/api.ts';
 
 const DEFAULT_POLL_MS = 5000; // until the server says otherwise (Settings)
@@ -759,7 +760,8 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const refresh = iconButton('refresh', 'Refresh: read this disk again (the list is otherwise remembered for an hour)', '', () => refreshDisk(drive, refresh));
   const nickname = el('span', 'nickname', drive.nickname);
   nickname.title = 'Nickname';
-  head.append(nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  const shown = DISK_SYMBOLS[drive.symbol ?? ''] ?? DISK_SYMBOLS[drive.autoSymbol] ?? DISK_SYMBOLS.disk;
+  head.append(symbolIcon(shown.paths, shown.label), nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
@@ -920,6 +922,8 @@ function openLimits(drive: DiskDriveStatus): void {
   f.tracked.checked = drive.tracked;
   f.nickname.value = drive.customNickname ? drive.nickname : '';
   f.nickname.placeholder = defaultNickname(drive.name);
+  const automatic = DISK_SYMBOLS[drive.autoSymbol] ?? DISK_SYMBOLS.disk;
+  diskPicker.show(drive.symbol ?? '', { icon: () => outline(automatic.paths), note: automatic.label });
   $('limits-hint').textContent = drive.usedBytes === null
     ? `${formatBytes(drive.sizeBytes)} drive. ${drive.customLimits ? '' : 'These are the defaults.'}`
     : `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)}. ${drive.customLimits ? '' : 'These are the defaults.'}`;
@@ -934,7 +938,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, nickname: limitsForm().nickname.value.trim() } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, nickname: limitsForm().nickname.value.trim(), symbol: diskPicker.value() } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {
@@ -971,7 +975,6 @@ interface EditorFields {
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
   observeOnly: HTMLInputElement;
-  symbol: RadioNodeList; // the symbol choices; its value is the chosen one's id, or "" for the app's own icon
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -1016,9 +1019,10 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.cwd.value = src.cwd || '';
   f.startGraceSeconds.value = String(src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds);
   f.observeOnly.checked = Boolean(src.observeOnly);
-  f.symbol.value = src.symbol && SYMBOLS[src.symbol] ? src.symbol : '';
-  showAutomaticSymbol(app ? app.id : null);
-  $<HTMLDetailsElement>('symbol-details').open = false; // the choices stay out of the way until asked for
+  const detected = app ? state.apps.find((a) => a.id === app.id) : undefined;
+  servicePicker.show(src.symbol ?? '', detected && detected.icon
+    ? { icon: () => appIcon(detected), note: 'the app\'s own icon' }
+    : { icon: null, note: app ? 'no app icon found, so none' : 'the app\'s own icon, if it is one' });
   syncEditorGroups();
   $<HTMLDialogElement>('editor').showModal();
   f.name.focus();
@@ -1052,7 +1056,7 @@ function appFromForm(): StoredApp {
     cwd: f.cwd.value.trim() || undefined,
     startGraceSeconds: Number(f.startGraceSeconds.value),
     observeOnly: f.observeOnly.checked,
-    symbol: f.symbol.value || undefined,
+    symbol: servicePicker.value() || undefined,
   };
   if (type !== 'process') app.process = matcherFrom(f, 'proc');
   return app;
@@ -1060,7 +1064,9 @@ function appFromForm(): StoredApp {
 
 fields().checkType.addEventListener('change', syncEditorGroups);
 
-// The symbol choices: "Automatic" (the app's own icon, when it has one) and one button for each symbol.
+// ---------- symbol pickers ----------
+
+// One choice of a symbol picker: a radio button, drawn as the symbol.
 function symbolChoice(value: string, label: string, content: Node): HTMLLabelElement {
   const choice = el('label', 'symbol-choice');
   const input = el('input');
@@ -1073,42 +1079,71 @@ function symbolChoice(value: string, label: string, content: Node): HTMLLabelEle
   return choice;
 }
 
-// "Automatic" is on a line of its own, above the symbols, and shows the app icon the service would get, so that it can be
-// told from the symbols.
-const automaticSlot = el('span', 'symbol-slot');
-const automaticNote = el('span', 'symbol-note');
-const automaticChoice = symbolChoice('', 'Automatic: the app\'s own icon, if it has one', el('span', 'symbol-auto-line'));
-automaticChoice.classList.add('symbol-auto');
-automaticChoice.lastElementChild!.append(automaticSlot, el('span', 'symbol-auto-text', 'Automatic'), automaticNote);
-$('symbol-auto').append(automaticChoice);
-$('symbol-grid').append(...Object.entries(SYMBOLS).map(([id, symbol]) => symbolChoice(id, symbol.label, outline(symbol.paths))));
-
-let automaticApp: AppStatus | undefined; // the service being edited, when it is one that exists already
-
-function showAutomaticSymbol(id: string | null): void {
-  automaticApp = id === null ? undefined : state.apps.find((a) => a.id === id);
-  if (automaticApp && automaticApp.icon) {
-    automaticSlot.replaceChildren(appIcon(automaticApp));
-    automaticNote.textContent = 'the app\'s own icon';
-  } else {
-    automaticSlot.replaceChildren();
-    automaticNote.textContent = id === null ? 'the app\'s own icon, if it is one' : 'no app icon found, so none';
-  }
-  showCurrentSymbol();
+interface SymbolPicker {
+  value(): string; // the chosen symbol's id, or "" for Automatic
+  // Starts it folded away, with `chosen` selected. `automatic` says what Automatic comes to for this one: a drawing of
+  // it (if there is one) and a few words.
+  show(chosen: string, automatic: { icon: (() => Node) | null; note: string }): void;
 }
 
-// The closed picker says what is chosen.
-function showCurrentSymbol(): void {
-  const id = String(fields().symbol.value);
-  const symbol = SYMBOLS[id];
-  const shown: (Node | string)[] = [];
-  if (symbol) shown.push(outline(symbol.paths), symbol.label);
-  else if (automaticApp && automaticApp.icon) shown.push(appIcon(automaticApp), 'Automatic');
-  else shown.push('Automatic');
-  const current = $('symbol-current');
-  current.replaceChildren(...shown);
+// A picker for the symbols in `symbols`, in `host`. It stays folded away until asked for, and says what is chosen on its
+// first line. "Automatic" is on a line of its own, above the symbols, and shows what it would give, so that it can be
+// told from them.
+function createSymbolPicker(host: HTMLElement, symbols: Record<string, SymbolDrawing>, automaticTitle: string, hint: string): SymbolPicker {
+  const current = el('span', 'symbol-current');
+  const summary = el('summary');
+  summary.append(el('span', 'symbol-label', 'Symbol'), ' ', current);
+  const slot = el('span', 'symbol-slot');
+  const note = el('span', 'symbol-note');
+  const line = el('span', 'symbol-auto-line');
+  line.append(slot, el('span', 'symbol-auto-text', 'Automatic'), note);
+  const automaticChoice = symbolChoice('', automaticTitle, line);
+  automaticChoice.classList.add('symbol-auto');
+  const grid = el('div', 'symbol-grid');
+  grid.setAttribute('role', 'radiogroup');
+  grid.setAttribute('aria-label', 'Symbol');
+  grid.append(...Object.entries(symbols).map(([id, symbol]) => symbolChoice(id, symbol.label, outline(symbol.paths))));
+  const body = el('div', 'symbol-body');
+  body.append(automaticChoice, grid, el('p', 'hint', hint));
+  const details = el('details', 'symbol-picker');
+  details.append(summary, body);
+  host.replaceChildren(details);
+
+  let automaticIcon: (() => Node) | null = null;
+  const inputs = () => [...details.querySelectorAll<HTMLInputElement>('input')];
+  const value = () => inputs().find((input) => input.checked)?.value ?? '';
+  const showCurrent = () => {
+    const chosen = symbols[value()];
+    if (chosen) current.replaceChildren(outline(chosen.paths), chosen.label);
+    else current.replaceChildren(...(automaticIcon ? [automaticIcon(), 'Automatic'] : ['Automatic']));
+  };
+  details.addEventListener('change', showCurrent);
+  return {
+    value,
+    show(chosen, automatic) {
+      automaticIcon = automatic.icon;
+      slot.replaceChildren(...(automatic.icon ? [automatic.icon()] : []));
+      note.textContent = automatic.note;
+      for (const input of inputs()) input.checked = input.value === (symbols[chosen] ? chosen : '');
+      details.open = false;
+      showCurrent();
+    },
+  };
 }
-$('symbol-details').addEventListener('change', showCurrentSymbol);
+
+const servicePicker = createSymbolPicker(
+  $('symbol-picker'),
+  SYMBOLS,
+  'Automatic: the app\'s own icon, if it has one',
+  'Shown at the start of the card. Left on Automatic, a service that is a Mac app shows that app\'s icon and any other shows nothing. A symbol chosen here is shown instead, which helps when services have no icon or their icons look alike.',
+);
+const diskPicker = createSymbolPicker(
+  $('disk-symbol-picker'),
+  DISK_SYMBOLS,
+  'Automatic: the symbol that goes with what the Mac says the drive is',
+  'Shown at the start of the drive\'s card. Left on Automatic, it is a disc for a CD or DVD drive, a stack for a RAID set, a drive on a cable for one outside the Mac, and a hard disk for the rest. Choose another when the Mac can\'t tell, such as a USB stick.',
+);
+
 // What a drive with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
 // first 3 letters of a name that is one word.
 function defaultNickname(name: string): string {

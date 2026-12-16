@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { DiskLimits, KillScope, Matcher, Polling, SpaceLevel, StoredApp } from './api.ts';
 import { orderProblem } from './limits.ts';
 import { tidyName } from './cert.ts';
-import { SYMBOLS } from '../public/symbols.ts';
+import { DISK_SYMBOLS, SYMBOLS } from '../public/symbols.ts';
 import { MAX_NICKNAME_LENGTH } from './nickname.ts';
 
 // Untrusted JSON (the config file, or a request body): every field is checked before it is used.
@@ -45,6 +45,7 @@ export interface Config {
   diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
   trackedDisks: Set<string>; // drive keys: these are shown in the menu bar, and count toward the colour of its icon
   diskNicknames: Map<string, string>; // by drive key; a drive not in here has the default nickname
+  diskSymbols: Map<string, string>; // by drive key; a drive not in here has the symbol that goes with what it is
 }
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -251,6 +252,23 @@ function validateDiskNicknames(raw: Raw | null | undefined, where = 'diskNicknam
   return out;
 }
 
+function validateDiskSymbols(raw: Raw | null | undefined, where = 'diskSymbols'): Map<string, string> {
+  const out = new Map<string, string>();
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail(`${where} must be an object`);
+  for (const [key, value] of Object.entries(raw)) {
+    const symbol = validateDiskSymbol(value, `${where}["${key}"]`);
+    if (symbol) out.set(validateKey(key), symbol);
+  }
+  return out;
+}
+
+function validateDiskSymbol(value: unknown, where: string): string | null {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value !== 'string' || !Object.hasOwn(DISK_SYMBOLS, value)) fail(`${where} must be one of: ${Object.keys(DISK_SYMBOLS).join(', ')}`);
+  return value;
+}
+
 function validateKey(key: unknown): string {
   if (typeof key !== 'string' || !key.trim() || key.length > 200) fail('the drive key must be 1 to 200 characters');
   return key;
@@ -291,6 +309,7 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
     diskLimits: validateDiskLimits(raw.diskLimits),
     trackedDisks: validateTrackedDisks(raw.trackedDisks),
     diskNicknames: validateDiskNicknames(raw.diskNicknames),
+    diskSymbols: validateDiskSymbols(raw.diskSymbols),
   };
 }
 
@@ -356,18 +375,24 @@ class ConfigStore {
     return this.config.diskNicknames.get(key) ?? null;
   }
 
+  // The symbol chosen for a drive, or null if none was (see autoDiskSymbol).
+  diskSymbol(key: string): string | null {
+    return this.config.diskSymbols.get(key) ?? null;
+  }
+
   // Sets what is kept for one drive, in one write: its limits (`null`: back to the defaults), whether it is tracked in
-  // the menu bar, and its nickname (`undefined`: leave it as it is; blank or `null`: back to the default). `driveBytes`:
+  // the menu bar, and its nickname and symbol (`undefined`: leave it as it is; blank or `null`: back to the default). `driveBytes`:
   // see validateLimits().
   setDisk(
     key: unknown,
-    { limits: input, tracked, nickname: nicknameInput }: { limits: Raw | null; tracked: unknown; nickname?: unknown },
+    { limits: input, tracked, nickname: nicknameInput, symbol: symbolInput }: { limits: Raw | null; tracked: unknown; nickname?: unknown; symbol?: unknown },
     driveBytes: number | null = null,
-  ): { limits: DiskLimits | null; tracked: boolean; nickname: string | null } {
+  ): { limits: DiskLimits | null; tracked: boolean; nickname: string | null; symbol: string | null } {
     const name = validateKey(key);
     if (typeof tracked !== 'boolean') fail('"tracked" must be true or false');
     const limits = input === null ? null : validateLimits(input, 'limits', driveBytes);
     const nickname = nicknameInput === undefined ? this.diskNickname(name) : validateNickname(nicknameInput, 'nickname');
+    const symbol = symbolInput === undefined ? this.diskSymbol(name) : validateDiskSymbol(symbolInput, 'symbol');
     const allLimits = new Map(this.config.diskLimits);
     if (limits) allLimits.set(name, limits);
     else allLimits.delete(name);
@@ -377,14 +402,18 @@ class ConfigStore {
     const allNicknames = new Map(this.config.diskNicknames);
     if (nickname) allNicknames.set(name, nickname);
     else allNicknames.delete(name);
-    const { diskLimits: _limits, trackedDisks: _tracked, diskNicknames: _nicknames, ...rest } = this.raw;
+    const allSymbols = new Map(this.config.diskSymbols);
+    if (symbol) allSymbols.set(name, symbol);
+    else allSymbols.delete(name);
+    const { diskLimits: _limits, trackedDisks: _tracked, diskNicknames: _nicknames, diskSymbols: _symbols, ...rest } = this.raw;
     this.write({
       ...rest,
       ...(allLimits.size ? { diskLimits: Object.fromEntries(allLimits) } : {}),
       ...(allTracked.size ? { trackedDisks: [...allTracked] } : {}),
       ...(allNicknames.size ? { diskNicknames: Object.fromEntries(allNicknames) } : {}),
+      ...(allSymbols.size ? { diskSymbols: Object.fromEntries(allSymbols) } : {}),
     });
-    return { limits, tracked, nickname };
+    return { limits, tracked, nickname, symbol };
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.

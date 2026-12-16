@@ -272,6 +272,13 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['usb', true]]);
   assert.equal((await get('/api/dashboard')).json.status.disks[0].nickname, 'usb');
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, nickname: 'x'.repeat(21) })).status, 400);
+
+  // a drive's symbol: the one that goes with what it is, until another is chosen
+  assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.symbol, d.autoSymbol]), [[null, 'external']]);
+  assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, symbol: 'usb' })).json.symbol, 'usb');
+  assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.symbol, d.autoSymbol]), [['usb', 'external']]);
+  assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, symbol: 'database' })).status, 400);
+  assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, symbol: '' })).json.symbol, null);
 });
 
 test('the dashboard tab still answers when the drives can not be read', async (t) => {

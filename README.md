@@ -379,6 +379,16 @@ of each word, in capitals ("Plex Media Server" is "PMS"), or the first 3 letters
 Services have no nicknames: they are shown by their names. A `nickname` left in a service's entry by an older version
 is ignored, and dropped from the file the next time it is saved.
 
+### Drive symbols
+
+Each drive card starts with a symbol: a hard disk by default. Left on **Automatic** it follows what the Mac says the
+drive is: a disc for a CD or DVD drive (one that reports itself as optical, or whose model name says CD, DVD or Blu-ray),
+a pair of disks for a RAID set, a portable drive for anything outside the Mac, and the hard disk for the rest. A USB stick
+looks like any other external drive to the Mac, so choose the **USB stick** symbol for those (or **SSD**, if you'd like
+one). Choose a symbol in a drive's **Edit** window, under **Symbol**, which stays folded away until you open it
+(`diskSymbols` in `config.json`, filed under the drive's key like its limits and nickname; the drawings are in
+`public/symbols.ts`).
+
 ### Which services count toward the menu bar
 
 Every service has an **Observe only** tick (in the editor, off by default; `observeOnly` in `config.json`, which

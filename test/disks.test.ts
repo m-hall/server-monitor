@@ -95,6 +95,7 @@ test('disks: lists real drives with their volumes, mounted or not', async () => 
   assert.equal(recovery.mountPoint, null);
   assert.equal(recovery.system, true);
   assert.equal(recovery.freeBytes, 1_100_000_000_000); // an unmounted APFS volume still knows its container's free space
+  assert.deepEqual(drives.map((d) => d.optical), [false, false, false]);
 
   // a drive's key and use: what is filed under, and the sum of its volumes
   assert.equal(internal.key, 'APPLE SSD AP2048Z · 2000000000000');
@@ -267,4 +268,24 @@ test('disks: refreshing a RAID set reads the set, and a member disk is no drive 
   const table = new DiskTable({ reader: raidReader() });
   assert.equal((await table.refresh('disk5'))?.raid?.members, 2);
   assert.equal(await table.refresh('disk2'), null);
+});
+
+test('disks: a CD or DVD drive is known by what it says, or by its name', async () => {
+  const optical = async (info: DiskInfo) => {
+    const drives = await new DiskTable({
+      reader: {
+        list: async () => ({ AllDisksAndPartitions: [{ DeviceIdentifier: 'disk7', Size: 700_000_000 }] }),
+        apfs: async () => ({}),
+        info: async () => info,
+        space: async () => null,
+      },
+    }).drives();
+    return drives[0].optical;
+  };
+  assert.equal(await optical({ MediaName: 'Disc', Internal: false, OpticalDeviceType: 'DVD-ROM' }), true);
+  assert.equal(await optical({ MediaName: 'Disc', Internal: false, OpticalMediaType: 'CD-ROM' }), true);
+  assert.equal(await optical({ MediaName: 'HL-DT-ST DVDRAM GP50NB40', Internal: false }), true);
+  assert.equal(await optical({ MediaName: 'BD-RE BU40N', Internal: false }), true);
+  assert.equal(await optical({ MediaName: 'My Passport', Internal: false, SolidState: false }), false);
+  assert.equal(await optical({ MediaName: 'ABCDEF SSD', Internal: false }), false, 'letters that merely contain "CD" are no match');
 });
