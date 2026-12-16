@@ -38,24 +38,16 @@ check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","n
 check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"}}"#)?.observeOnly == nil, "optional fields may be missing")
 let minimal = StoredApp(id: "a", name: "A", check: StoredCheck(type: .port, port: 80))
 
-// Nicknames: the first letter of each word, or the first 3 letters of a one-word name.
+// A drive's default nickname: the first letter of each word, or the first 3 letters of a one-word name.
 check(Format.defaultNickname("Plex Media Server") == "PMS", "a nickname defaults to the first letter of each word")
 check(Format.defaultNickname("Web-App") == "WA" && Format.defaultNickname("  Plex   Media ") == "PM", "a word is a run of letters and digits")
 check(Format.defaultNickname("PostgreSQL") == "Pos" && Format.defaultNickname("Go") == "Go", "a one-word name gives its first 3 letters")
 check(Format.defaultNickname("???") == "???", "a name with no words gives its first 3 characters")
-check(decode(StoredApp.self, #"{"id":"a","name":"A","nickname":"aa","check":{"type":"process","name":"x"}}"#)?.nickname == "aa", "decodes a stored service's nickname")
-check(decode(AppStatus.self, #"{"id":"a","name":"Alpha Beta","nickname":"ab","description":"","observeOnly":false,"status":"online","detail":"","canStart":false,"canQuit":false,"processes":[],"checkedAt":0}"#)?.label == "ab",
-      "a service's label is the nickname the server sent")
-check(decode(AppStatus.self, #"{"id":"a","name":"Alpha Beta","description":"","observeOnly":false,"status":"online","detail":"","canStart":false,"canQuit":false,"processes":[],"checkedAt":0}"#)?.label == "AB",
-      "a server from before nicknames is given the default one")
-check(decode(StatusService.self, #"{"id":"a","name":"Alpha Beta","status":"online","detail":""}"#)?.label == "AB", "so is a service in an older server's status summary")
-var nicknamed = ServiceDraft()
-nicknamed.id = "a"; nicknamed.name = "Alpha Beta"; nicknamed.checkMatchValue = "x"
-check(nicknamed.defaultNickname == "AB" && (try? nicknamed.build())?.nickname == nil, "a blank nickname is not sent")
-nicknamed.nickname = "  ab "
-check((try? nicknamed.build())?.nickname == "ab", "a nickname is trimmed and sent")
-nicknamed.nickname = String(repeating: "x", count: 21)
-check((try? nicknamed.build()) == nil, "a nickname over 20 characters is refused")
+check(decode(StoredApp.self, #"{"id":"a","name":"A","nickname":"aa","check":{"type":"process","name":"x"}}"#)?.name == "A",
+      "a service's nickname, from an older config.json, is ignored")
+var named = ServiceDraft()
+named.id = "a"; named.name = "Alpha Beta"; named.checkMatchValue = "x"
+check((try? named.build())?.name == "Alpha Beta", "a service is sent by its name")
 
 // A drive's nickname
 let nickDriveJSON = #"{"id":"disk0","name":"APPLE SSD AP2048Z","sizeBytes":1000,"internal":true,"solidState":true,"protocol":"Apple Fabric","key":"k","usedBytes":400,"usedUnknown":0,"checkedAt":0,"volumes":[],"limits":{"cloudy":{"percent":80},"stormy":{"percent":95}},"customLimits":false,"tracked":true,"zone":"sunny","cloudyFromBytes":800,"stormyFromBytes":950}"#

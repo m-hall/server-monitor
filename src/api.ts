@@ -45,7 +45,6 @@ export interface UpdateStatus {
 export interface StoredApp {
   id: string;
   name: string;
-  nickname?: string; // left out until one is chosen; see defaultNickname() in nickname.ts
   symbol?: string; // left out for the app's own icon (if it is an app); else the id of one of public/symbols.ts
   description?: string;
   check: {
@@ -87,7 +86,6 @@ export interface ProcessSummary {
 export interface AppStatus {
   id: string;
   name: string;
-  nickname: string; // the one that was chosen, or the default
   description: string;
   observeOnly: boolean;
   status: Status;
@@ -215,7 +213,7 @@ export type Health = 'none' | 'ok' | 'warning' | 'problem' | 'unknown';
 export interface StatusSummary {
   health: Health;
   headline: string; // "3 online · 1 unresponsive · 1 disk stormy"
-  services: Pick<AppStatus, 'id' | 'name' | 'nickname' | 'status' | 'detail'>[];
+  services: Pick<AppStatus, 'id' | 'name' | 'status' | 'detail'>[];
   disks: TrackedDisk[];
   observeOnly: number; // services left out of the status
   disksError: string | null; // why the tracked drives are missing from `disks`, when they are

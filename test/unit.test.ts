@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { normalize, ConfigStore } from '../src/config.ts';
-import { defaultNickname, nicknameOf } from '../src/nickname.ts';
+import { defaultNickname } from '../src/nickname.ts';
 import { AppManager } from '../src/apps.ts';
 import { runCheck } from '../src/checks.ts';
 import { ProcessTable, ProcessListError, processHealth, parsePs, parseLsof } from '../src/procs.ts';
@@ -157,24 +157,18 @@ test('a nickname defaults to the first letter of each word, or the first 3 lette
   assert.equal(defaultNickname('Go'), 'Go');
   assert.equal(defaultNickname('\u00c9cole \u00e9t\u00e9'), '\u00c9\u00c9');
   assert.equal(defaultNickname('???'), '???'); // no words at all
-  assert.equal(nicknameOf({ name: 'Plex Media Server', nickname: null }), 'PMS');
-  assert.equal(nicknameOf({ name: 'Plex Media Server', nickname: 'plex' }), 'plex');
 });
 
-test('a nickname is kept in the file only when one is set, and is checked', () => {
+test('a service\'s nickname, from an older config file, is ignored and dropped when the file is next saved', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-nick-'));
   try {
     const file = path.join(dir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ apps: [{ id: 'a', name: 'Alpha Beta', nickname: 'ab', check: { type: 'port', port: 80 } }] }));
     const store = new ConfigStore(file);
-    const app = { id: 'a', name: 'Alpha Beta', check: { type: 'port', port: 80 } };
-    assert.equal('nickname' in store.upsert('a', app), false);
-    assert.equal(store.apps[0].nickname, null); // not set: the default is worked out when it's needed
-    assert.equal('nickname' in store.upsert('a', { ...app, nickname: '   ' }), false);
-    assert.equal(store.upsert('a', { ...app, nickname: ' ab ' }).nickname, 'ab');
-    assert.equal(new ConfigStore(file).apps[0].nickname, 'ab'); // survives a reload
-    assert.equal('nickname' in store.upsert('a', app), false); // clearing it goes back to the default
-    assert.throws(() => store.upsert('a', { ...app, nickname: 5 }), /nickname must be text/);
-    assert.throws(() => store.upsert('a', { ...app, nickname: 'x'.repeat(21) }), /at most 20/);
+    assert.equal('nickname' in store.apps[0], false);
+    assert.equal('nickname' in store.rawApps()[0], false);
+    assert.equal('nickname' in store.upsert('a', { id: 'a', name: 'Alpha Beta', nickname: 'ab', check: { type: 'port', port: 80 } }), false);
+    assert.equal('nickname' in JSON.parse(fs.readFileSync(file, 'utf8')).apps[0], false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

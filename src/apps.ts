@@ -5,7 +5,6 @@ import { AppIcons } from './appicons.ts';
 import { runCheck } from './checks.ts';
 import type { AppStatus, LastStart, Matcher, ProcessSummary, Status } from './api.ts';
 import type { App, ConfigStore } from './config.ts';
-import { nicknameOf } from './nickname.ts';
 import { processHealth, ProcessListError } from './procs.ts';
 import type { Proc, ProcessTable, SignalMatchingResult } from './procs.ts';
 
@@ -122,7 +121,7 @@ class AppManager {
     // A process check can't be evaluated without the process list; say so rather than claiming "offline".
     if (procError && app.check.type === 'process') {
       return {
-        id: app.id, name: app.name, nickname: nicknameOf(app), description: app.description, symbol: app.symbol, observeOnly: app.observeOnly, status: 'unknown', detail: procError, icon: this.bundleOf(app, []) !== null,
+        id: app.id, name: app.name, description: app.description, symbol: app.symbol, observeOnly: app.observeOnly, status: 'unknown', detail: procError, icon: this.bundleOf(app, []) !== null,
         canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
       };
     }
@@ -149,7 +148,6 @@ class AppManager {
     return {
       id: app.id,
       name: app.name,
-      nickname: nicknameOf(app),
       description: app.description,
       symbol: app.symbol,
       observeOnly: app.observeOnly,

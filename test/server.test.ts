@@ -258,7 +258,6 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.equal(typeof system.processCount, 'number');
   // one service counts and is offline; the other is observe only; no drive is tracked yet
   assert.deepEqual(status.services.map((s: any) => [s.id, s.status]), [['down', 'offline']]);
-  assert.equal(typeof status.services[0].nickname, 'string'); // the default, as nothing was chosen
   assert.deepEqual([status.health, status.headline, status.observeOnly, status.disks], ['warning', '1 offline', 1, []]);
 
   const key = (await get('/api/disks')).json.disks[0].key;

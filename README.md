@@ -316,7 +316,8 @@ the page is opened. Nothing is measured while no one has the Dashboard tab open,
 iOS app): the services that aren't set to observe only, and the drives tracked in the menu bar. The big line at the top
 is the worst of them (the same rule as the icon: unresponsive services and stormy drives are a problem, offline or
 starting services and cloudy drives a warning), and each of them is listed below it with its own state, a service under
-its nickname (see "Nicknames"; hover for the full name). Services set to observe only are counted and mentioned at the
+its name (a drive under its nickname, see "Nicknames"). A name too long for its tile is cut short with "…"; hover for
+the whole of it. Services set to observe only are counted and mentioned at the
 bottom, not listed.
 
 The same numbers are available to other tools as `GET /api/dashboard` (signed in, like the rest of the API).
@@ -369,15 +370,14 @@ unusual arguments it's only a guess.
 
 ### Nicknames
 
-Every service can have a **Nickname** (in the editor; `nickname` in `config.json`), a short label shown at the bottom
-left of its card, opposite the buttons, and in place of its name in the Dashboard tab's list of what counts toward the
-status. Left blank it is worked out from the name: the first letter of each word, in capitals ("Plex Media Server" is
-"PMS"), or the first 3 letters of a name that is one word ("PostgreSQL" is "Pos"). It can be up to 20 characters. The
-file only holds a nickname when you've chosen one, so changing a service's name changes its default nickname with it.
+Drives can have a **Nickname**: set one in a drive's **Limits** on the Disks tab (`diskNicknames` in `config.json`, filed
+under the drive's key like its limits). It is shown at the top left of the drive's card and in place of its name in the
+Dashboard tab's list of what counts toward the status. Left blank it is worked out from the drive's name: the first letter
+of each word, in capitals ("Plex Media Server" is "PMS"), or the first 3 letters of a name that is one word
+("PostgreSQL" is "Pos"). It can be up to 20 characters.
 
-Drives have nicknames too: set one in a drive's **Limits** on the Disks tab (`diskNicknames` in `config.json`, filed under
-the drive's key like its limits). It is shown at the top left of the drive's card and in place of its name on the
-Dashboard tab, and is worked out from the drive's name the same way when left blank.
+Services have no nicknames: they are shown by their names. A `nickname` left in a service's entry by an older version
+is ignored, and dropped from the file the next time it is saved.
 
 ### Which services count toward the menu bar
 

@@ -17,7 +17,6 @@ export type Check =
 export interface App {
   id: string;
   name: string;
-  nickname: string | null; // null: not set, so it's worked out from the name (see nicknameOf)
   symbol: string | null; // null: not set, so the app's own icon is shown, if it has one
   description: string;
   check: Check;
@@ -109,7 +108,7 @@ function validateCheck(check: Raw, where: string): Check {
   }
 }
 
-// A nickname, or null for none (blank means none: the default is worked out when it is needed).
+// A drive's nickname, or null for none (blank means none: the default is worked out when it is needed).
 function validateNickname(value: unknown, where: string): string | null {
   if (value !== undefined && value !== null && typeof value !== 'string') fail(`${where} must be text`);
   const nickname = str(value);
@@ -132,7 +131,6 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (seen.has(app.id)) fail(`${where}.id "${app.id}" is duplicated`);
   seen.add(app.id);
   if (!str(app.name)) fail(`${where}.name is required`);
-  const nickname = validateNickname(app.nickname, `${where}.nickname`);
   const symbol = validateSymbol(app.symbol, `${where}.symbol`);
   if (app.start !== undefined && app.start !== null && typeof app.start !== 'string') {
     fail(`${where}.start must be a shell command`);
@@ -148,7 +146,6 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   return {
     id: app.id,
     name: str(app.name),
-    nickname,
     symbol,
     description: str(app.description),
     check,
@@ -166,7 +163,6 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
 // Normalized app -> the compact JSON that is written to config.json.
 function serializeApp(app: App): StoredApp {
   const out: Partial<StoredApp> = { id: app.id, name: app.name };
-  if (app.nickname) out.nickname = app.nickname;
   if (app.symbol) out.symbol = app.symbol;
   if (app.description) out.description = app.description;
   const check: StoredApp['check'] = { ...app.check };

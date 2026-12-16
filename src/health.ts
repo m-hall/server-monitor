@@ -41,7 +41,7 @@ export function summarizeStatus(apps: AppStatus[], disks: TrackedDisk[], disksEr
   return {
     health: overallHealth(counted, disks),
     headline: headline(counted, disks),
-    services: counted.map(({ id, name, nickname, status, detail }) => ({ id, name, nickname, status, detail })),
+    services: counted.map(({ id, name, status, detail }) => ({ id, name, status, detail })),
     disks,
     observeOnly: apps.length - counted.length,
     disksError,

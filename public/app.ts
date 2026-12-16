@@ -476,13 +476,14 @@ const TIER: Record<string, number> = {
 
 function renderCounted(status: StatusSummary): void {
   const box = $('counted');
-  // Just the nickname, in a tile whose border is the status colour; the full name and the details are in the tooltip.
-  const tiles: { tier: number; disk: boolean; nickname: string; row: HTMLElement }[] = [];
+  // A service's name or a drive's nickname, in a tile whose border is the status colour. A name too long for its tile is cut
+  // short by the style sheet (with "..."); the whole of it and the details are in the tooltip.
+  const tiles: { tier: number; disk: boolean; label: string; row: HTMLElement }[] = [];
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     row.title = `${s.name}: ${s.detail}`;
-    row.append(el('div', 'name', s.nickname));
-    tiles.push({ tier: TIER[s.status] ?? 2, disk: false, nickname: s.nickname, row });
+    row.append(el('div', 'name', s.name));
+    tiles.push({ tier: TIER[s.status] ?? 2, disk: false, label: s.name, row });
   }
   for (const d of status.disks) {
     const zone = d.zone ?? 'unknown';
@@ -492,10 +493,10 @@ function renderCounted(status: StatusSummary): void {
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
     row.append(el('div', 'name', d.nickname));
-    tiles.push({ tier: TIER[zone], disk: true, nickname: d.nickname, row });
+    tiles.push({ tier: TIER[zone], disk: true, label: d.nickname, row });
   }
-  // By tier, then services before drives, then by the nickname that's shown.
-  tiles.sort((a, b) => a.tier - b.tier || Number(a.disk) - Number(b.disk) || a.nickname.localeCompare(b.nickname, undefined, { numeric: true }));
+  // By tier, then services before drives, then by what's shown.
+  tiles.sort((a, b) => a.tier - b.tier || Number(a.disk) - Number(b.disk) || a.label.localeCompare(b.label, undefined, { numeric: true }));
   const rows = tiles.map((t) => t.row);
   const notes: HTMLElement[] = [];
   if (rows.length === 0) {
@@ -559,13 +560,11 @@ function serviceCard(app: AppStatus): HTMLLIElement {
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
   }
-  const nickname = el('span', 'nickname', app.nickname);
-  nickname.title = 'Nickname';
   // What was chosen for it, else the app's own icon
   const symbol = app.symbol ? SYMBOLS[app.symbol] : undefined;
   if (symbol) head.append(symbolIcon(symbol.paths, symbol.label));
   else if (app.icon) head.append(appIcon(app));
-  head.append(nickname, name, el('div', 'state', app.status));
+  head.append(name, el('div', 'state', app.status));
 
   const info = el('div', 'info');
   if (app.description) info.append(el('div', 'sub', app.description));
@@ -971,7 +970,6 @@ interface EditorFields {
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
   observeOnly: HTMLInputElement;
-  nickname: HTMLInputElement;
   symbol: RadioNodeList; // the symbol choices; its value is the chosen one's id, or "" for the app's own icon
 }
 
@@ -1002,8 +1000,6 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   $('editor-delete').hidden = isNew;
 
   f.name.value = src.name || '';
-  f.nickname.value = src.nickname || '';
-  showDefaultNickname();
   f.id.value = src.id || '';
   f.id.readOnly = !isNew;
   f.description.value = src.description || '';
@@ -1049,7 +1045,6 @@ function appFromForm(): StoredApp {
   const app: StoredApp = {
     id: f.id.value.trim(),
     name: f.name.value.trim(),
-    nickname: f.nickname.value.trim() || undefined,
     description: f.description.value.trim() || undefined,
     check,
     start: f.start.value.trim() || undefined,
@@ -1113,7 +1108,7 @@ function showCurrentSymbol(): void {
   current.replaceChildren(...shown);
 }
 $('symbol-details').addEventListener('change', showCurrentSymbol);
-// What a service with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
+// What a drive with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
 // first 3 letters of a name that is one word.
 function defaultNickname(name: string): string {
   const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
@@ -1122,16 +1117,9 @@ function defaultNickname(name: string): string {
   return words.map((word) => Array.from(word)[0]).join('').toUpperCase();
 }
 
-// The nickname box says what it will be when left blank.
-function showDefaultNickname(): void {
-  const { name, nickname } = fields();
-  nickname.placeholder = defaultNickname(name.value);
-}
-
 fields().name.addEventListener('input', () => {
   const { id, name } = fields();
   if (state.editingId === null && !id.dataset.touched) id.value = uniqueId(slugify(name.value));
-  showDefaultNickname();
 });
 fields().id.addEventListener('input', () => { fields().id.dataset.touched = '1'; });
 $('editor-cancel').addEventListener('click', () => $<HTMLDialogElement>('editor').close());

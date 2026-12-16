@@ -119,12 +119,7 @@ struct ServiceRow: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(expanded ? "Hides the details" : "Shows the details")
 
-            // The nickname sits at the bottom left, opposite the buttons.
             HStack(spacing: 10) {
-                Text(app.label)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Nickname \(app.label)")
                 Spacer()
                 if canStart {
                     Button("Start") { Task { await model.start(app) } }
@@ -195,8 +190,6 @@ struct ServiceEditorView: View {
                 Section {
                     TextField("Name", text: $draft.name)
                         .onChange(of: draft.name) { draft.nameChanged(taken: model.takenIDs) }
-                    TextField("Nickname", text: $draft.nickname, prompt: Text(draft.defaultNickname.isEmpty ? "Nickname (optional)" : draft.defaultNickname))
-                        .literalInput()
                     LabeledContent("ID") {
                         TextField("id", text: Binding(get: { draft.id }, set: { draft.id = $0; draft.idEdited = true }))
                             .literalInput()
@@ -207,7 +200,6 @@ struct ServiceEditorView: View {
                     TextField("Description (optional)", text: $draft.description)
                 } footer: {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("The nickname is shown on the service's card and on the Dashboard tab. Left blank, it is the first letter of each word of the name (or the first 3 letters, if the name is one word).")
                         if draft.isNew { Text("The ID is how the server files the service: lowercase letters, digits, - and _. It can't be changed later.") }
                     }
                 }

@@ -33,7 +33,6 @@ struct ServiceDraft: Equatable {
 
     var id = ""
     var name = ""
-    var nickname = ""
     var description = ""
     var checkType: StoredCheck.Kind = .process
     var checkMatchBy: MatchBy = .name
@@ -61,7 +60,6 @@ struct ServiceDraft: Equatable {
         idEdited = !isNew
         id = app.id
         name = app.name
-        nickname = app.nickname ?? ""
         description = app.description ?? ""
         checkType = app.check.type
         checkMatchBy = app.check.pattern != nil && app.check.pattern != "" ? .pattern : .name
@@ -78,9 +76,6 @@ struct ServiceDraft: Equatable {
         startGraceSeconds = String(app.startGraceSeconds ?? Self.defaultGraceSeconds)
         observeOnly = app.observeOnly ?? false
     }
-
-    /// What the nickname will be if it is left blank.
-    var defaultNickname: String { Format.defaultNickname(name.trimmingCharacters(in: .whitespacesAndNewlines)) }
 
     /// Keeps the id in step with the name, for a new service whose id hasn't been typed by hand.
     mutating func nameChanged(taken: Set<String>) {
@@ -103,8 +98,6 @@ struct ServiceDraft: Equatable {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = id.trimmingCharacters(in: .whitespacesAndNewlines)
         if name.isEmpty { throw ValidationError("Give the service a name.") }
-        let nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        if nickname.count > Self.maxNicknameLength { throw ValidationError("The nickname can be at most \(Self.maxNicknameLength) characters.") }
         if !Self.isValidID(id) {
             throw ValidationError("The ID must be lowercase letters, digits, \"-\" or \"_\" (up to 64, not starting with - or _).")
         }
@@ -152,7 +145,6 @@ struct ServiceDraft: Equatable {
         return StoredApp(
             id: id,
             name: name,
-            nickname: nickname.isEmpty ? nil : nickname,
             description: clean(description),
             check: check,
             process: checkType == .process ? nil : Self.matcher(procMatchBy, procMatchValue),

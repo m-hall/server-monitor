@@ -1,7 +1,8 @@
-// A service's nickname: a short label for it, shown where its full name wouldn't fit well (the dashboard's list of what
-// counts, and the corner of each service's card). It can be set by hand; until it is, it's worked out from the name.
+// A drive's nickname: a short label for it, shown where its full name wouldn't fit well (the dashboard's list of what
+// counts, and the corner of its card). It can be set by hand; until it is, it's worked out from the name. (Services
+// once had them too, but are shown by their names now.)
 //
-// The dashboard's editor (public/app.ts) and the iOS app (ios/ServerMonitor/Core/Format.swift) work out the same
+// The dashboard's drive settings (public/app.ts) and the iOS app (ios/ServerMonitor/Core/Format.swift) work out the same
 // default, to show what a blank nickname will become: change them together.
 
 export const MAX_NICKNAME_LENGTH = 20;
@@ -15,9 +16,4 @@ export function defaultNickname(name: string): string {
   if (words.length === 0) return Array.from(name.trim()).slice(0, SINGLE_WORD_LETTERS).join(''); // nothing but symbols
   if (words.length === 1) return Array.from(words[0]).slice(0, SINGLE_WORD_LETTERS).join('');
   return words.map((word) => Array.from(word)[0]).join('').toUpperCase();
-}
-
-// What to call a service: its own nickname if it has one.
-export function nicknameOf(app: { name: string; nickname: string | null }): string {
-  return app.nickname ?? defaultNickname(app.name);
 }

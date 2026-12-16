@@ -81,7 +81,6 @@ struct StoredCheck: Codable, Equatable, Sendable {
 struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
-    var nickname: String?   // nil until one is chosen; see Format.defaultNickname
     var description: String?
     var check: StoredCheck
     var process: Matcher?
@@ -90,11 +89,10 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     var startGraceSeconds: Int?
     var observeOnly: Bool?
 
-    init(id: String, name: String, nickname: String? = nil, description: String? = nil, check: StoredCheck, process: Matcher? = nil, start: String? = nil,
+    init(id: String, name: String, description: String? = nil, check: StoredCheck, process: Matcher? = nil, start: String? = nil,
          cwd: String? = nil, startGraceSeconds: Int? = nil, observeOnly: Bool? = nil) {
         self.id = id
         self.name = name
-        self.nickname = nickname
         self.description = description
         self.check = check
         self.process = process
@@ -105,14 +103,13 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     }
 
     private enum Keys: String, CodingKey {
-        case id, name, nickname, description, check, process, start, cwd, startGraceSeconds, observeOnly
+        case id, name, description, check, process, start, cwd, startGraceSeconds, observeOnly
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         id = try c.decode(String.self, forKey: .id)
         name = try c.decode(String.self, forKey: .name)
-        nickname = try c.decodeIfPresent(String.self, forKey: .nickname)
         description = try c.decodeIfPresent(String.self, forKey: .description)
         check = try c.decode(StoredCheck.self, forKey: .check)
         process = try c.decodeIfPresent(Matcher.self, forKey: .process)
@@ -144,7 +141,6 @@ struct ProcessSummary: Codable, Equatable, Sendable {
 struct AppStatus: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
-    var nickname: String?   // missing from a server older than nicknames; use `label`
     var description: String
     var observeOnly: Bool
     var status: ServiceStatus
@@ -154,9 +150,6 @@ struct AppStatus: Codable, Equatable, Identifiable, Sendable {
     var processes: [ProcessSummary]
     var lastStart: LastStart?
     var checkedAt: Double
-
-    /// What it is called in a small space: its nickname, as the server worked it out.
-    var label: String { nickname ?? Format.defaultNickname(name) }
 }
 
 /// One row of the process list.
@@ -368,11 +361,8 @@ struct TrackedDisk: Codable, Equatable, Identifiable, Sendable {
 struct StatusService: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
-    var nickname: String?   // missing from a server older than nicknames; use `label`
     var status: ServiceStatus
     var detail: String
-
-    var label: String { nickname ?? Format.defaultNickname(name) }
 }
 
 /// Everything that counts toward how the server is doing overall (the same rule as the Mac's menu bar icon), worked out by
