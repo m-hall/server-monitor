@@ -11,7 +11,7 @@ import type { Dashboard, DiskDrive, DiskDriveStatus, Features, ProcessRow } from
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
-import { DiskTable } from './disks.ts';
+import { DiskTable, CACHE_TTL_MS as DISK_LIST_TTL_MS } from './disks.ts';
 import { summarizeStatus, trackedDisks } from './health.ts';
 import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
@@ -283,6 +283,8 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   }
 
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
+  // The drives, with when the whole list was last read and how often it is read again (when asked, once that long has passed).
+  const diskList = (drives: DiskDrive[]) => ({ disks: drives.map(withLimits), refreshedAt: disks.readAt, refreshEveryMs: DISK_LIST_TTL_MS });
   const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key), store.diskNickname(drive.key), store.diskSymbol(drive.key));
 
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
@@ -388,7 +390,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/processes') {
         return send(res, 200, { processes: await listProcesses(url.searchParams.get('all') === '1') });
       }
-      if (url.pathname === '/api/disks') return send(res, 200, { disks: (await disks.drives()).map(withLimits) });
+      if (url.pathname === '/api/disks') return send(res, 200, diskList(await disks.drives()));
       if (url.pathname === '/api/config') return send(res, 200, { apps: store.rawApps(), polling: store.polling, canEdit: features.canEdit });
       return send(res, 404, { error: 'Not found' });
     }
@@ -437,7 +439,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     }
 
     if (req.method === 'POST' && ROUTES.disksRefresh.test(url.pathname)) {
-      return send(res, 200, { disks: (await disks.reload()).map(withLimits) });
+      return send(res, 200, diskList(await disks.reload()));
     }
 
     if (req.method === 'POST' && (m = ROUTES.diskRefresh.exec(url.pathname))) {

@@ -22,6 +22,7 @@ const state: {
   rawApps: Map<string, StoredApp>; // id -> stored definition, for the editor
   procs: ProcessRow[];
   disks: DiskDriveStatus[];
+  disksRefresh: { at: number; everyMs: number } | null; // when the whole list was last read, and how often it is read again
   editingId: string | null;
   detailsId: string | null;
   pollMs: number;
@@ -36,6 +37,7 @@ const state: {
   rawApps: new Map(),
   procs: [],
   disks: [],
+  disksRefresh: null,
   editingId: null,
   detailsId: null,
   pollMs: DEFAULT_POLL_MS,
@@ -270,7 +272,7 @@ async function refresh(): Promise<void> {
       state.rawApps = new Map((config.apps as StoredApp[]).map((a) => [a.id, a]));
       renderServices();
     } else if (state.tab === 'disks') {
-      state.disks = (await api('/api/disks')).disks;
+      setDisks(await api('/api/disks'));
       renderDisks();
     } else {
       state.procs = (await api(`/api/processes${$<HTMLInputElement>('proc-mine').checked ? '' : '?all=1'}`)).processes;
@@ -749,6 +751,7 @@ function renderDisks(): void {
     ? 'No disks found.'
     : `${state.disks.length} disk${state.disks.length === 1 ? '' : 's'}, ${mounted} of ${volumes.length} volumes mounted`;
   $('disks').replaceChildren(...cards);
+  renderDisksRefreshed();
   if (tipTarget && !tipTarget.isConnected) hideTip(); // the button it described was just replaced
 }
 
@@ -771,14 +774,14 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
     badge.title = 'Tracked: listed in the menu bar menu, and counted in the colour of its icon';
     title.append(' ', badge);
   }
-  const refresh = iconButton('refresh', 'Refresh: read this disk again (the list is otherwise remembered for an hour)', '', () => refreshDisk(drive, refresh));
+  const refresh = iconButton('refresh', `Refresh: read this disk again (the list is otherwise remembered for an hour)\nChecked ${new Date(drive.checkedAt).toLocaleTimeString()}`, '', () => refreshDisk(drive, refresh));
   head.append(diskIcon(drive.symbol ?? drive.autoSymbol));
   if (!drive.customNickname) {
     const nickname = el('span', 'nickname', drive.nickname);
     nickname.title = 'Nickname (worked out from its name)';
     head.append(nickname);
   }
-  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)}`));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
@@ -867,11 +870,41 @@ async function refreshDisk(drive: DiskDriveStatus, trigger: HTMLButtonElement): 
   renderDisks();
 }
 
+function setDisks(data: { disks: DiskDriveStatus[]; refreshedAt: number | null; refreshEveryMs: number }): void {
+  state.disks = data.disks;
+  state.disksRefresh = data.refreshedAt === null ? null : { at: data.refreshedAt, everyMs: data.refreshEveryMs };
+}
+
+// How long until the next full refresh: hours and minutes ("1:05") from a minute on, then seconds ("42s").
+function countdown(ms: number): string {
+  if (ms < 60_000) return `${Math.max(0, Math.ceil(ms / 1000))}s`;
+  const minutes = Math.floor(ms / 60_000);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
+// The time of the last full refresh beside Refresh all, and in its tooltip how often that happens and the time to the next
+// one. The tooltip is kept up to date every second, also while it is showing.
+function renderDisksRefreshed(): void {
+  const label = $('disks-refreshed');
+  const r = state.disksRefresh;
+  label.hidden = r === null;
+  if (r === null) return;
+  const every = Math.round(r.everyMs / 60_000);
+  const left = r.at + r.everyMs - Date.now();
+  label.textContent = `Refreshed ${new Date(r.at).toLocaleTimeString()}`;
+  label.dataset.tip = [
+    `The whole list is read again every ${every === 60 ? 'hour' : `${every} minutes`}, when it is next asked for.`,
+    left > 0 ? `Next refresh in ${countdown(left)}` : 'Next refresh: due, on the next request',
+  ].join('\n');
+  if (tipTarget === label) showTip(label);
+}
+setInterval(renderDisksRefreshed, 1000);
+
 async function refreshAllDisks(): Promise<void> {
   const trigger = $<HTMLButtonElement>('disks-refresh');
   trigger.disabled = true;
   try {
-    state.disks = (await api('/api/disks/refresh', { method: 'POST', body: {} })).disks;
+    setDisks(await api('/api/disks/refresh', { method: 'POST', body: {} }));
     banner('');
     renderDisks();
   } catch (err) {

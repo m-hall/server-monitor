@@ -79,7 +79,7 @@ export interface DiskReader {
 
 // Drives rarely change, and reading them costs a few processes. A drive that has just been plugged in or ejected is
 // picked up with the refresh buttons instead.
-const CACHE_TTL_MS = 60 * 60_000;
+export const CACHE_TTL_MS = 60 * 60_000;
 const SPACE_TIMEOUT_MS = 3000;
 
 // APFS volumes that macOS creates for itself. They are real, but nobody goes looking for them.
@@ -318,6 +318,11 @@ class DiskTable {
     this.reader = reader;
     this.cache = null;
     this.lastLoggedAt = 0;
+  }
+
+  // When the whole list was last read (null before the first time, or after a read that failed).
+  get readAt(): number | null {
+    return this.cache?.at ?? null;
   }
 
   // Kept for an hour, and shared by everyone who asks in that time.

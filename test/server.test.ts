@@ -268,6 +268,9 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
 
   // a drive's nickname is its own to set, and stands in for its name in the status list
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['Sti', false]]);
+  const listed = (await get('/api/disks')).json;
+  assert.equal(listed.refreshEveryMs, 60 * 60_000);
+  assert.ok(Math.abs(listed.refreshedAt - Date.now()) < 60_000, 'the list says when it was last read');
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, nickname: 'usb' })).json.nickname, 'usb');
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['usb', true]]);
   assert.equal((await get('/api/dashboard')).json.status.disks[0].nickname, 'usb');
