@@ -779,16 +779,16 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
     nickname.title = 'Nickname (worked out from its name)';
     head.append(nickname);
   }
-  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)}`));
+  head.append(title, el('div', 'sub', formatBytes(drive.sizeBytes)));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
-  // The line at the card's foot: a note about the volumes on the left, and a nicknamed drive's own name on the right.
+  // The line at the card's foot: a note about the volumes on the left, and on the right a nicknamed drive's own name and,
+  // last, the drive's id.
   const foot = (note: string): void => {
-    if (!note && !drive.customNickname) return;
     const line = el('div', 'disk-foot');
-    line.append(el('div', 'sub', note));
-    if (drive.customNickname) line.append(el('div', 'sub original', drive.name));
+    if (note) line.append(el('div', 'sub', note));
+    line.append(el('div', 'sub original', [drive.customNickname ? drive.name : '', drive.id].filter(Boolean).join(' · ')));
     card.append(line);
   };
 
