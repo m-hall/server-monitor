@@ -173,7 +173,6 @@ export interface TrackedDisk {
   id: string; // the drive's key
   name: string;
   nickname: string;
-  customNickname: boolean; // false: `nickname` is the default, worked out from the name
   symbol: string; // the one to show for it: the one chosen, or the one that goes with what it is (an id from DISK_SYMBOLS in public/symbols.ts)
   zone: SpaceZone | null; // null when its use is not known
   usedBytes: number | null;

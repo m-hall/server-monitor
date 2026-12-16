@@ -372,8 +372,7 @@ unusual arguments it's only a guess.
 
 Drives can have a **Nickname**: set one in a drive's **Edit** window on the Disks tab (`diskNicknames` in `config.json`, filed
 under the drive's key like its limits). It is shown at the top left of the drive's card and in place of its name in the
-Dashboard tab's list of what counts toward the status (where a nickname you chose has the drive's real name small in the
-tile's bottom right corner). Left blank it is worked out from the drive's name: the first letter
+Dashboard tab's list of what counts toward the status. Left blank it is worked out from the drive's name: the first letter
 of each word, in capitals ("Plex Media Server" is "PMS"), or the first 3 letters of a name that is one word
 ("PostgreSQL" is "Pos"). It can be up to 20 characters.
 

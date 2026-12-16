@@ -263,7 +263,7 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   const key = (await get('/api/disks')).json.disks[0].key;
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true })).status, 200);
   res = await get('/api/dashboard');
-  assert.deepEqual(res.json.status.disks, [{ id: key, name: 'Stick', nickname: 'Sti', customNickname: false, symbol: 'external', zone: 'stormy', usedBytes: 950, sizeBytes: 1000 }]);
+  assert.deepEqual(res.json.status.disks, [{ id: key, name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'stormy', usedBytes: 950, sizeBytes: 1000 }]);
   assert.deepEqual([res.json.status.health, res.json.status.headline], ['problem', '1 offline · 1 disk stormy']);
 
   // a drive's nickname is its own to set, and stands in for its name in the status list
@@ -271,7 +271,6 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, nickname: 'usb' })).json.nickname, 'usb');
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['usb', true]]);
   assert.equal((await get('/api/dashboard')).json.status.disks[0].nickname, 'usb');
-  assert.equal((await get('/api/dashboard')).json.status.disks[0].customNickname, true);
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, nickname: 'x'.repeat(21) })).status, 400);
 
   // a drive's symbol: the one that goes with what it is, until another is chosen

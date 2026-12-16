@@ -497,10 +497,6 @@ function renderCounted(status: StatusSummary): void {
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
     row.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
-    if (d.customNickname) {
-      row.classList.add('has-original');
-      row.append(el('div', 'original', d.name)); // what the drive is really called, small in the bottom right corner
-    }
     tiles.push({ tier: TIER[zone], disk: true, label: d.nickname, row });
   }
   // By tier, then services before drives, then by what's shown.
