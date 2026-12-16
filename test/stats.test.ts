@@ -145,7 +145,7 @@ test('the overall status is the worst of what counts, as the menu bar icon has i
   assert.equal(overallHealth([], [{ zone: null }]), 'unknown');
 });
 
-test('the status summary leaves out dashboard-only services', () => {
+test('the status summary leaves out observe-only services', () => {
   const summary = summarizeStatus(
     [app('web', 'online'), app('db', 'unresponsive'), app('web2', 'online'), app('toy', 'offline', false)],
     [disk('ssd', 'cloudy'), disk('usb', 'stormy')],

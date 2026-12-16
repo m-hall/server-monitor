@@ -18,7 +18,7 @@ enum Health: String, Codable, Equatable, Sendable {
 enum Summary {
     private static let order: [ServiceStatus] = [.online, .starting, .offline, .unresponsive, .unknown]
 
-    /// The services that count are the ones not set to "dashboard only", and the drives that count are the tracked
+    /// The services that count are the ones not set to "observe only", and the drives that count are the tracked
     /// ones. (That is the rule the menu bar icon follows, so a service that is often down on purpose doesn't leave a
     /// server looking unwell.)
     static func counted(services: [AppStatus], disks: [DiskDriveStatus]) -> (services: [AppStatus], disks: [DiskDriveStatus]) {

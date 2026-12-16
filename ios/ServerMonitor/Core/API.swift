@@ -358,7 +358,7 @@ struct StatusService: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// Everything that counts toward how the server is doing overall (the same rule as the Mac's menu bar icon), worked out by
-/// the server: the services that aren't dashboard only, and the drives that are tracked.
+/// the server: the services that aren't observe only, and the drives that are tracked.
 struct StatusSummary: Codable, Equatable, Sendable {
     var health: Health
     var headline: String

@@ -167,7 +167,7 @@ test('apps that do not affect the status are only checked when everything is ask
   // what the menu bar app asks for, over and over in the background
   const background = await manager.status({ affectingStatus: true });
   assert.deepEqual(background.map((a) => [a.id, a.affectsStatus]), [['counted', true]]);
-  assert.deepEqual(hits, { counted: 1, dashboard: 0 }, 'the dashboard-only app was not checked');
+  assert.deepEqual(hits, { counted: 1, dashboard: 0 }, 'the observe-only app was not checked');
 
   // the dashboard asks for everything straight afterwards: it still gets the full list, not the cached subset
   const all = await manager.status();

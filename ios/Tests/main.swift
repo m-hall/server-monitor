@@ -175,7 +175,7 @@ check(Summary.health(services: [service(.online), service(.online)], disks: []) 
 check(Summary.health(services: [service(.online), service(.offline)], disks: []) == .warning, "one offline: warning")
 check(Summary.health(services: [service(.offline), service(.unresponsive)], disks: []) == .problem, "unresponsive beats offline")
 check(Summary.health(services: [service(.online), service(.unknown)], disks: []) == .unknown, "unknown alone: unknown")
-check(Summary.health(services: [service(.offline, counts: false)], disks: []) == .none, "a dashboard-only service doesn't count")
+check(Summary.health(services: [service(.offline, counts: false)], disks: []) == .none, "a observe-only service doesn't count")
 check(Summary.health(services: [service(.online)], disks: [drive(.stormy)]) == .problem, "a stormy tracked drive is a problem")
 check(Summary.health(services: [service(.online)], disks: [drive(.cloudy)]) == .warning, "a cloudy tracked drive is a warning")
 check(Summary.health(services: [service(.online)], disks: [drive(.stormy, tracked: false)]) == .ok, "an untracked drive doesn't count")
@@ -183,7 +183,7 @@ check(Summary.health(services: [service(.online)], disks: [drive(nil)]) == .unkn
 check(Summary.headline(services: [], disks: []) == "No services yet", "headline: empty")
 check(Summary.headline(services: [service(.online), service(.online), service(.unresponsive)], disks: []) == "2 online · 1 unresponsive", "headline: counts in a fixed order")
 check(Summary.headline(services: [service(.online)], disks: [drive(.stormy), drive(.sunny)]) == "1 online · 1 disk sunny · 1 disk stormy", "headline: then the drives")
-check(Summary.headline(services: [service(.offline, counts: false)], disks: []) == "Nothing counts toward the status", "headline: only dashboard-only services")
+check(Summary.headline(services: [service(.offline, counts: false)], disks: []) == "Nothing counts toward the status", "headline: only observe-only services")
 
 // MARK: - Addresses and certificates
 
@@ -313,7 +313,7 @@ check(judge(look([svc("web", .unknown)]), after: baseline.memory).events.isEmpty
       && judge(look([svc("web", .offline)]), after: judge(look([svc("web", .unknown)]), after: baseline.memory).memory).events.count == 1,
       "alerts: a status that can't be told keeps what was known")
 let dashboardOnly = judge(look([svc("jobs", .online, counts: false)]), after: nil)
-check(judge(look([svc("jobs", .offline, counts: false)]), after: dashboardOnly.memory).events.isEmpty, "alerts: a service set to dashboard only is left out")
+check(judge(look([svc("jobs", .offline, counts: false)]), after: dashboardOnly.memory).events.isEmpty, "alerts: a service set to observe only is left out")
 check(judge(look([svc("new", .offline)]), after: baseline.memory).events.isEmpty, "alerts: a service seen for the first time sets its baseline")
 var noServiceAlerts = AlertSettings(); noServiceAlerts.serviceDown = false
 let silenced = judge(look([svc("web", .offline)]), after: baseline.memory, noServiceAlerts)
@@ -401,9 +401,9 @@ check(lazyApps?.apps.isEmpty == false, "server: a request signs in by itself whe
 
 // reading
 let apps = try? await client.apps()
-check(apps?.pollSeconds == 5 && apps?.apps.map(\.id) == ["always-on", "idle-port", "dashboard-only"], "server: lists the services, and says how often to ask again")
+check(apps?.pollSeconds == 5 && apps?.apps.map(\.id) == ["always-on", "idle-port", "observe-only"], "server: lists the services, and says how often to ask again")
 check(apps?.apps.first?.status == .online && apps?.apps[1].status == .offline && apps?.apps[1].canStart == true, "server: statuses, and what can be started")
-check(apps?.apps[2].affectsStatus == false, "server: a service can be dashboard only")
+check(apps?.apps[2].affectsStatus == false, "server: a service can be observe only")
 let config = try? await client.config()
 check(config?.apps.count == 3 && config?.polling == .standard && config?.canEdit == true, "server: the stored services and poll rates")
 let myProcesses = (try? await client.processes(all: false)) ?? []

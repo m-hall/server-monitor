@@ -99,7 +99,7 @@ struct ServiceRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(app.name).font(.headline)
-                        if !app.affectsStatus { Badge("dashboard only") }
+                        if !app.affectsStatus { Badge("observe only") }
                     }
                     if !app.description.isEmpty { Text(app.description).font(.subheadline).foregroundStyle(.secondary) }
                     Text(app.detail).font(.subheadline).foregroundStyle(.secondary)

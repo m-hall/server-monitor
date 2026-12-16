@@ -6,7 +6,7 @@ import { describeDrive } from './limits.ts';
 // How a server is doing overall, by the rule the menu bar icon follows (macos/Sources/Model.swift) and the iOS app
 // follows too (ios/ServerMonitor/Core/Summary.swift): the worst of the services that count and the tracked drives. A
 // stormy drive is a problem like an unresponsive service, and a cloudy one is a warning like an offline service. Only
-// the services not set to "dashboard only" count.
+// the services not set to "observe only" count.
 
 const STATES = ['online', 'starting', 'offline', 'unresponsive', 'unknown'] as const;
 const ZONES = ['sunny', 'cloudy', 'stormy', 'unknown'] as const;

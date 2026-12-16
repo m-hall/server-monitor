@@ -203,7 +203,7 @@ export interface SystemStats {
 // iOS app's list.
 export type Health = 'none' | 'ok' | 'warning' | 'problem' | 'unknown';
 
-// Everything that counts toward that: the services not set to "dashboard only", and the drives marked as tracked.
+// Everything that counts toward that: the services not set to "observe only", and the drives marked as tracked.
 export interface StatusSummary {
   health: Health;
   headline: string; // "3 online · 1 unresponsive · 1 disk stormy"

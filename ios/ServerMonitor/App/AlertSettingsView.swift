@@ -18,7 +18,7 @@ struct AlertSettingsView: View {
                 } header: {
                     Text("Notify me when")
                 } footer: {
-                    Text("Services set to “dashboard only” and drives that aren't tracked are left out. A disk threshold is a drive going from sunny to cloudy, or cloudy to stormy. A server can't be connected to when it stops answering, or needs you to sign in again or approve its certificate.")
+                    Text("Services set to “observe only” and drives that aren't tracked are left out. A disk threshold is a drive going from sunny to cloudy, or cloudy to stormy. A server can't be connected to when it stops answering, or needs you to sign in again or approve its certificate.")
                     + Text("\n\nTurn on “A server can't be connected to” only if you have set the server up to be reached remotely (such as over a VPN like Tailscale). Otherwise, every time you leave its network, it looks like it went away.")
                 }
 

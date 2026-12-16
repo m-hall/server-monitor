@@ -125,7 +125,7 @@ test('the menu bar app can set the names for the certificate, and the next start
   assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.certificateNames, ['your.domain.com']); // refused means unchanged
 });
 
-test('control socket leaves out services that are dashboard only', async (t) => {
+test('control socket leaves out services that are observe only', async (t) => {
   const { socket } = await launch(t, {
     apps: [
       { id: 'shown', name: 'Shown', check: { type: 'port', port: await freePort() } },

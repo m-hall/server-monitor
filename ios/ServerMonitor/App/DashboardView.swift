@@ -24,7 +24,7 @@ struct DashboardView: View {
                             UptimeTile(system: dashboard.system)
                         }
                         SectionTitle(text: "Counts toward the status", detail: nil)
-                        Text("The services that aren't set to dashboard only, and the drives that are tracked. They decide the colour of the dot beside the server.")
+                        Text("The services that aren't set to observe only, and the drives that are tracked. They decide the colour of the dot beside the server.")
                             .font(.footnote).foregroundStyle(.secondary)
                         CountedList(status: dashboard.status)
                     }
@@ -292,7 +292,7 @@ private struct CountedList: View {
                     note("Tracked drives are left out for now: \(error)", color: .offline)
                 }
                 if status.dashboardOnly > 0 {
-                    note("\(status.dashboardOnly) service\(status.dashboardOnly == 1 ? " is" : "s are") set to dashboard only, and not counted.")
+                    note("\(status.dashboardOnly) service\(status.dashboardOnly == 1 ? " is" : "s are") set to observe only, and not counted.")
                 }
             }
         }

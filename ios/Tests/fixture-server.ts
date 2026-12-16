@@ -28,7 +28,7 @@ fs.writeFileSync(configFile, JSON.stringify({
     { id: 'always-on', name: 'Always on', description: 'Runs as long as the fixture does', check: { type: 'process', pattern: 'sleep 3999' } },
     // nothing listens here, so it is offline until started
     { id: 'idle-port', name: 'Idle port', check: { type: 'port', port: 1 }, start: 'sleep 3017', process: { pattern: 'sleep 3017' }, startGraceSeconds: 0 },
-    { id: 'dashboard-only', name: 'Only on the dashboard', check: { type: 'port', port: 2 }, affectsStatus: false },
+    { id: 'observe-only', name: 'Only on the dashboard', check: { type: 'port', port: 2 }, affectsStatus: false },
   ],
 }));
 

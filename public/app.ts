@@ -468,7 +468,7 @@ function renderCounted(status: StatusSummary): void {
   }
   if (status.disksError) rows.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
   if (status.dashboardOnly > 0) {
-    rows.push(el('div', 'sub', `${status.dashboardOnly} service${status.dashboardOnly === 1 ? ' is' : 's are'} set to dashboard only, and not counted.`));
+    rows.push(el('div', 'sub', `${status.dashboardOnly} service${status.dashboardOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
   }
   box.replaceChildren(...rows);
 }
@@ -497,7 +497,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   const head = el('div', 'app-head');
   const name = el('div', 'name', app.name);
   if (!app.affectsStatus) {
-    const badge = el('span', 'badge', 'dashboard only');
+    const badge = el('span', 'badge', 'observe only');
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
   }

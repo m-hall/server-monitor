@@ -256,7 +256,7 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.ok(system.cpu.usedPercent >= 0 && system.cpu.usedPercent <= 100);
   assert.equal(system.loadAverage.length, 3);
   assert.equal(typeof system.processCount, 'number');
-  // one service counts and is offline; the other is dashboard only; no drive is tracked yet
+  // one service counts and is offline; the other is observe only; no drive is tracked yet
   assert.deepEqual(status.services.map((s: any) => [s.id, s.status]), [['down', 'offline']]);
   assert.deepEqual([status.health, status.headline, status.dashboardOnly, status.disks], ['warning', '1 offline', 1, []]);
 

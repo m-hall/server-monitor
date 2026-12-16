@@ -42,7 +42,7 @@ If the browser doesn't offer to save, you can still save it by hand; nothing els
   unresponsive or the server itself is down, **grey** unknown, none when no services are configured. Drives you've
   marked as tracked count too: a **cloudy** one makes the dot orange and a **stormy** one red (see "Tracking a drive in
   the menu bar" below).
-- The menu lists each service with its status, except ones you've set to dashboard only (see "Which services count
+- The menu lists each service with its status, except ones you've set to observe only (see "Which services count
   toward the menu bar" below). Offline ones have **Start**. **Open Dashboard** opens the web UI (services, the process
   list, disks, force quit and editing live there). Tracked drives are listed below the services, each with its zone
   and how full it is.
@@ -133,7 +133,7 @@ nothing itself, and talks to the same HTTPS API the web dashboard uses, so it ne
 any Server Monitor 1.2 or newer. It does everything the dashboard does, and you can add as many servers as you like.
 
 - **Servers.** The first screen lists your servers, each with a coloured dot and a line such as "3 online · 1 offline",
-  worked out the same way as the menu bar icon (services set to dashboard only are left out, tracked drives count). Add,
+  worked out the same way as the menu bar icon (services set to observe only are left out, tracked drives count). Add,
   edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and poll rate.
 - **Dashboard.** The first tab: how the Mac is doing and what counts toward its status (see "Dashboard tab" below).
   A server older than this tab has no Dashboard tab, and the app opens on Services instead.
@@ -310,10 +310,10 @@ the page is opened. Nothing is measured while no one has the Dashboard tab open,
 `vm_stat`, `sysctl` and `netstat`, never with anything that needs more access than the server already has.
 
 **Counts toward the status** is what decides the colour of the menu bar icon (and of the dot beside the server in the
-iOS app): the services that aren't set to dashboard only, and the drives tracked in the menu bar. The big line at the top
+iOS app): the services that aren't set to observe only, and the drives tracked in the menu bar. The big line at the top
 is the worst of them (the same rule as the icon: unresponsive services and stormy drives are a problem, offline or
 starting services and cloudy drives a warning), and each of them is listed below it with its own state. Services set to
-dashboard only are counted and mentioned at the bottom, not listed.
+observe only are counted and mentioned at the bottom, not listed.
 
 The same numbers are available to other tools as `GET /api/dashboard` (signed in, like the rest of the API).
 
@@ -353,7 +353,7 @@ unusual arguments it's only a guess.
 Every service has a **Counts toward the menu bar status** tick (in the editor, on by default; `affectsStatus` in
 `config.json`). Ticked services are checked in the background by the menu bar app, are listed in its menu, and decide
 the colour of its icon. Untick it for a service you only want to look at occasionally: it is then checked only when the
-dashboard asks, which is while the dashboard is open, and it shows a **dashboard only** badge there. It never appears
+dashboard asks, which is while the dashboard is open, and it shows a **observe only** badge there. It never appears
 in the menu bar menu or changes the icon, so a service that's often down on purpose doesn't leave it orange.
 
 ### How often things are checked
@@ -362,7 +362,7 @@ in the menu bar menu or changes the icon, so a service that's often down on purp
 
 | | Default | |
 | --- | --- | --- |
-| Dashboard | `5` | how often the dashboard refreshes while it's open. Services set to dashboard only are checked at this rate, and only then |
+| Dashboard | `5` | how often the dashboard refreshes while it's open. Services set to observe only are checked at this rate, and only then |
 | Menu bar | `3` | how often the menu bar app checks the services that count toward its status. This runs the whole time the app is running, so a bigger number means less background work |
 
 They take effect straight away, with no restart: open dashboards pick up a change on their next refresh and the menu
