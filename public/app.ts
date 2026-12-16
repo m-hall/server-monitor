@@ -460,25 +460,38 @@ function renderHero(status: StatusSummary): void {
   hero.replaceChildren(el('span', 'dot'), text);
 }
 
+// How the tiles are ordered: the worst first (the red ones: offline or stormy), then the amber (starting, unresponsive or
+// cloudy), then what isn't known, and last the green (online or sunny).
+const TIER: Record<string, number> = {
+  offline: 0, stormy: 0,
+  starting: 1, unresponsive: 1, cloudy: 1,
+  unknown: 2,
+  online: 3, sunny: 3,
+};
+
 function renderCounted(status: StatusSummary): void {
   const box = $('counted');
-  const rows: HTMLElement[] = [];
   // Just the nickname, in a tile whose border is the status colour; the full name and the details are in the tooltip.
+  const tiles: { tier: number; disk: boolean; nickname: string; row: HTMLElement }[] = [];
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     row.title = `${s.name}: ${s.detail}`;
     row.append(el('div', 'name', s.nickname));
-    rows.push(row);
+    tiles.push({ tier: TIER[s.status] ?? 2, disk: false, nickname: s.nickname, row });
   }
   for (const d of status.disks) {
-    const row = el('div', `counted-row zone-${d.zone ?? 'unknown'}`);
+    const zone = d.zone ?? 'unknown';
+    const row = el('div', `counted-row zone-${zone}`);
     const used = d.usedBytes === null || d.sizeBytes === 0
       ? 'use not known'
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
     row.append(el('div', 'name', d.nickname));
-    rows.push(row);
+    tiles.push({ tier: TIER[zone], disk: true, nickname: d.nickname, row });
   }
+  // By tier, then services before drives, then by the nickname that's shown.
+  tiles.sort((a, b) => a.tier - b.tier || Number(a.disk) - Number(b.disk) || a.nickname.localeCompare(b.nickname, undefined, { numeric: true }));
+  const rows = tiles.map((t) => t.row);
   const notes: HTMLElement[] = [];
   if (rows.length === 0) {
     notes.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
