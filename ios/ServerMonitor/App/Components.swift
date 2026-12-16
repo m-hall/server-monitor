@@ -172,3 +172,18 @@ extension View {
         textInputAutocapitalization(.never).autocorrectionDisabled()
     }
 }
+
+/// The dropdown at the right of a service's or drive's editor: whether it counts toward the server's status (Tracked) or
+/// is only looked at (Observe only).
+struct TrackingMenu: View {
+    @Binding var tracked: Bool
+
+    var body: some View {
+        Picker("Status", selection: $tracked) {
+            Text("Tracked").tag(true)
+            Text("Observe only").tag(false)
+        }
+        .pickerStyle(.menu)
+        .accessibilityLabel("Status")
+    }
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A drive's limits: where it turns cloudy and stormy, and whether the server counts it in its status.
+/// A drive's limits: where it turns cloudy and stormy. The menu in the bar sets whether the server counts it in its status.
 struct LimitsView: View {
     let model: ServerModel
     let drive: DiskDriveStatus
@@ -25,8 +25,6 @@ struct LimitsView: View {
                 }
                 Section {
                     TextField("Nickname", text: $draft.nickname, prompt: Text(Format.defaultNickname(drive.name))).literalInput()
-                } footer: {
-                    Text("The nickname is shown on the drive's card and on the Dashboard tab. Left blank, it is the first letter of each word of the name (or the first 3 letters, if the name is one word).")
                 }
                 level("☁️ Cloudy from", $draft.cloudy)
                 level("⛈️ Stormy from", $draft.stormy)
@@ -34,11 +32,6 @@ struct LimitsView: View {
                     EmptyView()
                 } footer: {
                     Text("Below the cloudy level the drive is ☀️ sunny. Each level is either a share of the drive or an amount of used space (GB and TB are 1000-based, as Finder counts them).")
-                }
-                Section {
-                    Toggle("Count this drive in the server's status", isOn: $draft.tracked)
-                } footer: {
-                    Text("On: the drive is listed in the Mac's menu bar menu with its zone, and its zone is part of the colour of its icon and of this server's dot in the list (cloudy turns it orange, stormy red). The server only knows what its disk list last read, which it remembers for an hour unless you refresh the drive.")
                 }
                 if let error { Section { FormError(message: error) } }
                 if drive.customLimits {
@@ -49,6 +42,7 @@ struct LimitsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { TrackingMenu(tracked: $draft.tracked) }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else { Button("Save") { Task { await save(reset: false) } } }
                 }

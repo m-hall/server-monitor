@@ -252,14 +252,6 @@ struct ServiceEditorView: View {
                     Text("The command runs on the server as the user it runs as, in /bin/sh. The grace period is how long a started service has to come up before it is called unresponsive.")
                 }
 
-                Section {
-                    Toggle("Observe only", isOn: $draft.observeOnly)
-                } header: {
-                    Text("Status")
-                } footer: {
-                    Text("Off: checked in the background, listed in the Mac's menu bar menu, and part of the colour of its icon and of this server's dot in the list. On: checked only while a dashboard is open, and left out of those.")
-                }
-
                 if let error { Section { FormError(message: error) } }
 
                 if target.original != nil {
@@ -272,6 +264,9 @@ struct ServiceEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .primaryAction) {
+                    TrackingMenu(tracked: Binding(get: { !draft.observeOnly }, set: { draft.observeOnly = !$0 }))
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if saving { ProgressView() } else { Button("Save") { Task { await save() } } }
                 }
