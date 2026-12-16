@@ -194,16 +194,13 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .spark-line.in { stroke: var(--accent); }
 .spark-line.out { stroke: var(--muted); }
 
-.counted { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.counted { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .counted-row {
-  display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px;
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
 }
-.counted-row .dot { width: 10px; height: 10px; margin-top: 5px; }
-.counted-text { flex: 1; min-width: 0; }
-.counted-row .name { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.counted-row .sub { font-size: 0.75rem; overflow-wrap: anywhere; }
-.counted-row .state { font-size: 0.7rem; margin-top: 2px; }
+.counted-row .dot { width: 10px; height: 10px; }
+.counted-row .name { min-width: 0; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counted-notes { display: grid; gap: 4px; margin-top: 8px; }
 .counted-notes:empty { display: none; }
 .counted-row.unresponsive .dot, .counted-row.zone-cloudy .dot { background: var(--starting); }

@@ -444,27 +444,20 @@ function renderHero(status: StatusSummary): void {
 function renderCounted(status: StatusSummary): void {
   const box = $('counted');
   const rows: HTMLElement[] = [];
+  // Just the colour and the nickname; the full name and the details are in the tooltip.
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
-    const text = el('div', 'counted-text');
-    const name = el('div', 'name', s.nickname);
-    name.title = s.name; // the nickname stands in for the name here
-    text.append(name, el('div', 'sub', s.detail));
-    row.append(el('span', 'dot'), text, el('div', 'state', s.status));
+    row.title = `${s.name}: ${s.detail}`;
+    row.append(el('span', 'dot'), el('div', 'name', s.nickname));
     rows.push(row);
   }
   for (const d of status.disks) {
     const row = el('div', `counted-row zone-${d.zone ?? 'unknown'}`);
-    const text = el('div', 'counted-text');
-    const name = el('div', 'name', `${d.nickname} (drive)`);
-    name.title = d.name; // the nickname stands in for the name here
-    text.append(name);
-    if (d.usedBytes === null || d.sizeBytes === 0) {
-      text.append(el('div', 'sub', 'How much of this drive is used is not known.'));
-    } else {
-      text.append(el('div', 'sub', `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`));
-    }
-    row.append(el('span', 'dot'), text, el('div', 'state', d.zone ?? 'unknown'));
+    const used = d.usedBytes === null || d.sizeBytes === 0
+      ? 'use not known'
+      : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
+    row.title = `${d.name} (drive): ${used}`;
+    row.append(el('span', 'dot'), el('div', 'name', d.nickname));
     rows.push(row);
   }
   const notes: HTMLElement[] = [];
