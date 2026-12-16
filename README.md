@@ -316,7 +316,7 @@ the page is opened. Nothing is measured while no one has the Dashboard tab open,
 iOS app): the services that aren't set to observe only, and the drives tracked in the menu bar. The big line at the top
 is the worst of them (the same rule as the icon: unresponsive services and stormy drives are a problem, offline or
 starting services and cloudy drives a warning), and each of them is listed below it with its own state, a service under
-its name (a drive under its nickname, see "Nicknames"). A name too long for its tile is cut short with "…"; hover for
+its name (a drive under its nickname, see "Nicknames"), with the same icon or symbol as on its card (see "App icons" and "Drive symbols"). A name too long for its tile is cut short with "…"; hover for
 the whole of it. Services set to observe only are counted and mentioned at the
 bottom, not listed.
 

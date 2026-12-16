@@ -173,6 +173,7 @@ export interface TrackedDisk {
   id: string; // the drive's key
   name: string;
   nickname: string;
+  symbol: string; // the one to show for it: the one chosen, or the one that goes with what it is (an id from DISK_SYMBOLS in public/symbols.ts)
   zone: SpaceZone | null; // null when its use is not known
   usedBytes: number | null;
   sizeBytes: number;
@@ -216,7 +217,7 @@ export type Health = 'none' | 'ok' | 'warning' | 'problem' | 'unknown';
 export interface StatusSummary {
   health: Health;
   headline: string; // "3 online · 1 unresponsive · 1 disk stormy"
-  services: Pick<AppStatus, 'id' | 'name' | 'status' | 'detail'>[];
+  services: Pick<AppStatus, 'id' | 'name' | 'symbol' | 'icon' | 'status' | 'detail'>[];
   disks: TrackedDisk[];
   observeOnly: number; // services left out of the status
   disksError: string | null; // why the tracked drives are missing from `disks`, when they are

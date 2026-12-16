@@ -484,6 +484,8 @@ function renderCounted(status: StatusSummary): void {
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     row.title = `${s.name}: ${s.detail}`;
+    const picture = serviceIcon(s);
+    if (picture) row.append(picture);
     row.append(el('div', 'name', s.name));
     tiles.push({ tier: TIER[s.status] ?? 2, disk: false, label: s.name, row });
   }
@@ -494,7 +496,7 @@ function renderCounted(status: StatusSummary): void {
       ? 'use not known'
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
-    row.append(el('div', 'name', d.nickname));
+    row.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
     tiles.push({ tier: TIER[zone], disk: true, label: d.nickname, row });
   }
   // By tier, then services before drives, then by what's shown.
@@ -541,9 +543,22 @@ function symbolIcon(paths: string[], label: string): SVGSVGElement {
   return svg;
 }
 
+// What shows beside a service: the symbol chosen for it, else the icon of the app it is, else nothing.
+function serviceIcon(app: Pick<AppStatus, 'id' | 'symbol' | 'icon'>): Element | null {
+  const symbol = app.symbol ? SYMBOLS[app.symbol] : undefined;
+  if (symbol) return symbolIcon(symbol.paths, symbol.label);
+  return app.icon ? appIcon(app) : null;
+}
+
+// What shows beside a drive: the symbol chosen for it, else the one that goes with what it is.
+function diskIcon(symbol: string): SVGSVGElement {
+  const shown = DISK_SYMBOLS[symbol] ?? DISK_SYMBOLS.disk;
+  return symbolIcon(shown.paths, shown.label);
+}
+
 // The icon of the Mac app a service is, when it is one. Should the picture not come (the app was removed since the
 // last refresh), it goes rather than leave a broken image behind.
-function appIcon(app: AppStatus): HTMLImageElement {
+function appIcon(app: Pick<AppStatus, 'id'>): HTMLImageElement {
   const img = el('img', 'app-icon');
   img.src = `/api/apps/${encodeURIComponent(app.id)}/icon`;
   img.alt = '';
@@ -562,10 +577,8 @@ function serviceCard(app: AppStatus): HTMLLIElement {
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
   }
-  // What was chosen for it, else the app's own icon
-  const symbol = app.symbol ? SYMBOLS[app.symbol] : undefined;
-  if (symbol) head.append(symbolIcon(symbol.paths, symbol.label));
-  else if (app.icon) head.append(appIcon(app));
+  const picture = serviceIcon(app);
+  if (picture) head.append(picture);
   head.append(name, el('div', 'state', app.status));
 
   const info = el('div', 'info');
@@ -760,8 +773,7 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const refresh = iconButton('refresh', 'Refresh: read this disk again (the list is otherwise remembered for an hour)', '', () => refreshDisk(drive, refresh));
   const nickname = el('span', 'nickname', drive.nickname);
   nickname.title = 'Nickname';
-  const shown = DISK_SYMBOLS[drive.symbol ?? ''] ?? DISK_SYMBOLS[drive.autoSymbol] ?? DISK_SYMBOLS.disk;
-  head.append(symbolIcon(shown.paths, shown.label), nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  head.append(diskIcon(drive.symbol ?? drive.autoSymbol), nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));

@@ -219,9 +219,10 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 
 .counted { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .counted-row {
-  display: flex; align-items: center; min-width: 0; padding: 7px 10px;
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px;
   background: var(--card); border-radius: 10px;
 }
+.counted-row .app-icon { width: 20px; height: 20px; }
 .counted-row .name { min-width: 0; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counted-notes { display: grid; gap: 4px; margin-top: 8px; }
 .counted-notes:empty { display: none; }
