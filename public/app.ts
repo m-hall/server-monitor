@@ -509,9 +509,6 @@ function renderCounted(status: StatusSummary): void {
     notes.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
   }
   if (status.disksError) notes.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
-  if (status.observeOnly > 0) {
-    notes.push(el('div', 'sub', `${status.observeOnly} service${status.observeOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
-  }
   box.replaceChildren(...rows);
   $('counted-notes').replaceChildren(...notes);
 }
