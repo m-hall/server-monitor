@@ -9,10 +9,11 @@ export interface Matcher {
 
 export type KillScope = 'any' | 'apps' | 'off';
 
-// How often each kind of client asks for fresh statuses, in seconds.
+// How often things are checked, in seconds.
 export interface Polling {
-  dashboardSeconds: number;
-  menuBarSeconds: number;
+  servicesInAppSeconds: number; // services, while a dashboard or the iOS app is open (and the only rate for observe only ones)
+  servicesIdleSeconds: number; // services that count toward the status, checked by the menu bar app the whole time it runs
+  disksSeconds: number; // how long the list of drives is remembered before it is read in full again
 }
 
 export interface Features {

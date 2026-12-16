@@ -881,6 +881,14 @@ function countdown(ms: number): string {
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+// How often the drives are read again, as it follows "every": "hour", "15 minutes", "90 seconds".
+function refreshEvery(seconds: number): string {
+  const secs = Math.round(seconds);
+  const [unit, size] = secs % 3600 === 0 ? ['hour', 3600] : secs % 60 === 0 ? ['minute', 60] : ['second', 1];
+  const n = secs / (size as number);
+  return n === 1 ? (unit as string) : `${n} ${unit}s`;
+}
+
 // The time of the last full refresh beside Refresh all, and in its tooltip how often that happens and the time to the next
 // one. The tooltip is kept up to date every second, also while it is showing.
 function renderDisksRefreshed(): void {
@@ -888,11 +896,10 @@ function renderDisksRefreshed(): void {
   const r = state.disksRefresh;
   label.hidden = r === null;
   if (r === null) return;
-  const every = Math.round(r.everyMs / 60_000);
   const left = r.at + r.everyMs - Date.now();
   label.textContent = `Refreshed ${new Date(r.at).toLocaleTimeString()}`;
   label.dataset.tip = [
-    `The whole list is read again every ${every === 60 ? 'hour' : `${every} minutes`}, when it is next asked for.`,
+    `The whole list is read again every ${refreshEvery(r.everyMs / 1000)}, when it is next asked for.`,
     left > 0 ? `Next refresh in ${countdown(left)}` : 'Next refresh: due, on the next request',
   ].join('\n');
   if (tipTarget === label) showTip(label);
@@ -1283,8 +1290,9 @@ $<HTMLDialogElement>('editor').addEventListener('close', () => {
 // ---------- settings ----------
 
 const settingsForm = () => $<HTMLFormElement>('settings-form').elements as unknown as {
-  dashboardSeconds: HTMLInputElement;
-  menuBarSeconds: HTMLInputElement;
+  servicesInAppSeconds: HTMLInputElement;
+  servicesIdleSeconds: HTMLInputElement;
+  disksSeconds: HTMLInputElement;
   showSummary: HTMLInputElement;
 };
 
@@ -1292,15 +1300,16 @@ async function openSettings() {
   $('settings-error').textContent = '';
   try {
     const { polling } = await api('/api/config');
-    settingsForm().dashboardSeconds.value = String(polling.dashboardSeconds);
-    settingsForm().menuBarSeconds.value = String(polling.menuBarSeconds);
+    settingsForm().servicesInAppSeconds.value = String(polling.servicesInAppSeconds);
+    settingsForm().servicesIdleSeconds.value = String(polling.servicesIdleSeconds);
+    settingsForm().disksSeconds.value = String(polling.disksSeconds);
     settingsForm().showSummary.checked = summaryShown();
   } catch (err) {
     banner(`Could not load settings: ${(err as Error).message}`);
     return;
   }
   $<HTMLDialogElement>('settings-dialog').showModal();
-  settingsForm().dashboardSeconds.focus();
+  settingsForm().servicesInAppSeconds.focus();
 }
 
 $('settings').addEventListener('click', openSettings);
@@ -1313,10 +1322,14 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
     const { polling } = await api('/api/config/polling', {
       method: 'PUT',
       body: {
-        polling: { dashboardSeconds: Number(f.dashboardSeconds.value), menuBarSeconds: Number(f.menuBarSeconds.value) },
+        polling: {
+          servicesInAppSeconds: Number(f.servicesInAppSeconds.value),
+          servicesIdleSeconds: Number(f.servicesIdleSeconds.value),
+          disksSeconds: Number(f.disksSeconds.value),
+        },
       },
     });
-    state.pollMs = polling.dashboardSeconds * 1000;
+    state.pollMs = polling.servicesInAppSeconds * 1000;
     showSummary(f.showSummary.checked);
     $<HTMLDialogElement>('settings-dialog').close();
     refresh(); // restarts the timer at the new rate

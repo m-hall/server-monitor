@@ -189,16 +189,21 @@
       <h2>Settings</h2>
       <details class="section" open>
         <summary>How often to check (seconds)</summary>
-        <label>Dashboard
-          <input name="dashboardSeconds" type="number" min="1" max="3600" step="1" required>
+        <label>Services in app refresh rate
+          <input name="servicesInAppSeconds" type="number" min="1" max="3600" step="1" required>
         </label>
-        <p class="hint">How often this page refreshes while it's open. Services that don't count toward the menu bar
-          are only checked at this rate, and only while the dashboard is open.</p>
-        <label>Menu bar
-          <input name="menuBarSeconds" type="number" min="1" max="3600" step="1" required>
+        <p class="hint">How often services are checked while a dashboard or the iPhone app is open. Services that don't
+          count toward the menu bar are only checked at this rate, and only while one is open.</p>
+        <label>Services idle refresh rate
+          <input name="servicesIdleSeconds" type="number" min="1" max="3600" step="1" required>
         </label>
         <p class="hint">How often the menu bar app checks the services that count toward its status. It does this the
           whole time the app is running, so a lower number means more background work.</p>
+        <label>Disks refresh rate
+          <input name="disksSeconds" type="number" min="1" max="86400" step="1" required>
+        </label>
+        <p class="hint">How long the list of drives is remembered before it is read in full again (up to a day, 3600 is an
+          hour). Reading it takes a few <code>diskutil</code> calls, and the refresh buttons on the Disks tab read it any time.</p>
       </details>
       <details class="section" open>
         <summary>This browser</summary>

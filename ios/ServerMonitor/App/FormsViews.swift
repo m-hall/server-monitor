@@ -93,15 +93,20 @@ struct PollingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                CollapsibleSection("Dashboard (seconds)", expanded: true) {
-                    TextField("Dashboard", text: $draft.dashboardSeconds).keyboardType(.numberPad)
+                CollapsibleSection("Services in app refresh rate (seconds)", expanded: true) {
+                    TextField("Services in app", text: $draft.servicesInAppSeconds).keyboardType(.numberPad)
                 } footer: {
-                    Text("How often a dashboard refreshes while it's open, here included. Services that don't count toward the status are only checked at this rate, and only then.")
+                    Text("How often services are checked while a dashboard or this app is open. Services that don't count toward the status are only checked at this rate, and only then.")
                 }
-                CollapsibleSection("Menu bar (seconds)", expanded: true) {
-                    TextField("Menu bar", text: $draft.menuBarSeconds).keyboardType(.numberPad)
+                CollapsibleSection("Services idle refresh rate (seconds)", expanded: true) {
+                    TextField("Services idle", text: $draft.servicesIdleSeconds).keyboardType(.numberPad)
                 } footer: {
                     Text("How often the Mac's menu bar app checks the services that count toward its status. It does this the whole time the app is running, so a lower number means more background work.")
+                }
+                CollapsibleSection("Disks refresh rate (seconds)", expanded: true) {
+                    TextField("Disks", text: $draft.disksSeconds).keyboardType(.numberPad)
+                } footer: {
+                    Text("How long the list of drives is remembered before it is read in full again, up to 86400 (a day). 3600 is an hour. The refresh buttons on the Disks tab read it any time.")
                 }
                 if let error { Section { FormError(message: error) } }
             }

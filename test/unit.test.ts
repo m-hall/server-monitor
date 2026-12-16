@@ -104,12 +104,16 @@ test('ConfigStore persists edits atomically and rejects invalid ones untouched',
   }
 });
 
-test('poll rates default to 5s (dashboard) and 3s (menu bar), and are validated and persisted', () => {
-  assert.deepEqual(normalize({ apps: [] }).polling, { dashboardSeconds: 5, menuBarSeconds: 3 });
-  assert.deepEqual(normalize({ apps: [], polling: { menuBarSeconds: 30 } }).polling, { dashboardSeconds: 5, menuBarSeconds: 30 });
+test('refresh rates default to 5s (services in app), 3s (services idle) and an hour (disks), and are validated and persisted', () => {
+  assert.deepEqual(normalize({ apps: [] }).polling, { servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600 });
+  assert.deepEqual(normalize({ apps: [], polling: { servicesIdleSeconds: 30 } }).polling, { servicesInAppSeconds: 5, servicesIdleSeconds: 30, disksSeconds: 3600 });
   for (const bad of [0, -1, 1.5, 3601, '5', null, NaN]) {
-    assert.throws(() => normalize({ apps: [], polling: { dashboardSeconds: bad } }), /dashboardSeconds/, `rejects ${bad}`);
+    assert.throws(() => normalize({ apps: [], polling: { servicesInAppSeconds: bad } }), /servicesInAppSeconds/, `rejects ${bad}`);
   }
+  for (const bad of [0, 86401, 1.5]) assert.throws(() => normalize({ apps: [], polling: { disksSeconds: bad } }), /disksSeconds/, `rejects disks ${bad}`);
+  assert.equal(normalize({ apps: [], polling: { disksSeconds: 86400 } }).polling.disksSeconds, 86400); // disks go up to a day
+  // a config.json from before the disk rate, with the old names, keeps its rates
+  assert.deepEqual(normalize({ apps: [], polling: { dashboardSeconds: 8, menuBarSeconds: 20 } }).polling, { servicesInAppSeconds: 8, servicesIdleSeconds: 20, disksSeconds: 3600 });
   assert.throws(() => normalize({ apps: [], polling: 5 }), /polling must be an object/);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-cfg-'));
@@ -117,18 +121,18 @@ test('poll rates default to 5s (dashboard) and 3s (menu bar), and are validated 
     const file = path.join(dir, 'config.json');
     const store = new ConfigStore(file);
     store.upsert('a', { id: 'a', name: 'A', check: { type: 'port', port: 80 } });
-    assert.deepEqual(store.setPolling({ dashboardSeconds: 10, menuBarSeconds: 60 }), { dashboardSeconds: 10, menuBarSeconds: 60 });
-    assert.deepEqual(store.polling, { dashboardSeconds: 10, menuBarSeconds: 60 });
+    assert.deepEqual(store.setPolling({ servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 }), { servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 });
+    assert.deepEqual(store.polling, { servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 });
     const reloaded = new ConfigStore(file);
-    assert.deepEqual(reloaded.polling, { dashboardSeconds: 10, menuBarSeconds: 60 }); // survives a reload
+    assert.deepEqual(reloaded.polling, { servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 }); // survives a reload
     assert.equal(reloaded.apps.length, 1); // and doesn't disturb the services
     store.upsert('b', { id: 'b', name: 'B', check: { type: 'port', port: 81 } });
-    assert.deepEqual(new ConfigStore(file).polling, { dashboardSeconds: 10, menuBarSeconds: 60 }); // service edits keep it
+    assert.deepEqual(new ConfigStore(file).polling, { servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 }); // service edits keep it
 
     const before = fs.readFileSync(file, 'utf8');
-    assert.throws(() => store.setPolling({ dashboardSeconds: 0, menuBarSeconds: 3 }), /dashboardSeconds/);
+    assert.throws(() => store.setPolling({ servicesInAppSeconds: 0, servicesIdleSeconds: 3, disksSeconds: 3600 }), /servicesInAppSeconds/);
     assert.equal(fs.readFileSync(file, 'utf8'), before);
-    assert.deepEqual(store.polling, { dashboardSeconds: 10, menuBarSeconds: 60 });
+    assert.deepEqual(store.polling, { servicesInAppSeconds: 10, servicesIdleSeconds: 60, disksSeconds: 120 });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -235,9 +239,9 @@ test('status results are reused only for as long as the poll rates make sensible
     const store = new ConfigStore(path.join(dir, 'config.json'));
     const manager = new AppManager(store, fakeProcs, dir);
     assert.equal(manager.cacheMs(), 1500); // defaults: half of the quicker (3s) interval
-    store.setPolling({ dashboardSeconds: 1, menuBarSeconds: 30 });
+    store.setPolling({ servicesInAppSeconds: 1, servicesIdleSeconds: 30 });
     assert.equal(manager.cacheMs(), 500); // a 1s poll isn't answered from a 2s old result
-    store.setPolling({ dashboardSeconds: 60, menuBarSeconds: 30 });
+    store.setPolling({ servicesInAppSeconds: 60, servicesIdleSeconds: 30 });
     assert.equal(manager.cacheMs(), 2000); // capped
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

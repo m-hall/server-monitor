@@ -37,10 +37,12 @@ enum Format {
         return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
     }
 
-    /// How often the drives are read again: "hour", or "15 minutes".
+    /// How often the drives are read again, as it follows "every": "hour", "15 minutes", "90 seconds".
     static func refreshEvery(seconds: Double) -> String {
-        let minutes = Int((seconds / 60).rounded())
-        return minutes == 60 ? "hour" : "\(minutes) minutes"
+        let secs = Int(seconds.rounded())
+        let (unit, size) = secs % 3600 == 0 ? ("hour", 3600) : secs % 60 == 0 ? ("minute", 60) : ("second", 1)
+        let n = secs / size
+        return n == 1 ? unit : "\(n) \(unit)s"
     }
 
     /// A percentage that is already one, as a whole number: "17%".

@@ -52,8 +52,11 @@ export const ROOT = path.resolve(import.meta.dirname, '..');
 const ID_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const KILL_SCOPES: readonly KillScope[] = ['any', 'apps', 'off'];
 const DEFAULT_GRACE_SECONDS = 30;
-// How often each kind of client asks for fresh statuses, in seconds. Changed live from the dashboard's settings.
-const DEFAULT_POLLING: Polling = { dashboardSeconds: 5, menuBarSeconds: 3 };
+// How often things are checked, in seconds. Changed live from the dashboard's settings.
+const DEFAULT_POLLING: Polling = { servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600 };
+const POLLING_MAX_SECONDS: Record<keyof Polling, number> = { servicesInAppSeconds: 3600, servicesIdleSeconds: 3600, disksSeconds: 86400 };
+// What these were called before the disk rate existed. A config.json (or a client) that still uses them keeps working.
+const LEGACY_POLLING_KEYS: Partial<Record<keyof Polling, string>> = { servicesInAppSeconds: 'dashboardSeconds', servicesIdleSeconds: 'menuBarSeconds' };
 
 function fail(msg: string): never {
   throw new Error(`config: ${msg}`);
@@ -183,8 +186,11 @@ function validatePolling(polling: Raw | null | undefined, where = 'polling'): Po
   if (typeof polling !== 'object' || Array.isArray(polling)) fail(`${where} must be an object`);
   const out: Raw = {};
   for (const [key, fallback] of Object.entries(DEFAULT_POLLING)) {
-    const value = polling[key] === undefined ? fallback : polling[key];
-    if (!Number.isInteger(value) || value < 1 || value > 3600) fail(`${where}.${key} must be a whole number of seconds, 1 to 3600`);
+    const legacy = LEGACY_POLLING_KEYS[key as keyof Polling];
+    const given = polling[key] === undefined && legacy ? polling[legacy] : polling[key];
+    const value = given === undefined ? fallback : given;
+    const max = POLLING_MAX_SECONDS[key as keyof Polling];
+    if (!Number.isInteger(value) || value < 1 || value > max) fail(`${where}.${key} must be a whole number of seconds, 1 to ${max}`);
     out[key] = value;
   }
   return out as Polling;

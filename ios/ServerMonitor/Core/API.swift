@@ -48,12 +48,13 @@ struct Features: Codable, Equatable, Sendable {
     }
 }
 
-/// How often each kind of client asks for fresh statuses, in seconds.
+/// How often things are checked, in seconds.
 struct Polling: Codable, Equatable, Sendable {
-    var dashboardSeconds: Int
-    var menuBarSeconds: Int
+    var servicesInAppSeconds: Int   // services, while a dashboard or this app is open
+    var servicesIdleSeconds: Int    // services that count toward the status, checked by the menu bar app
+    var disksSeconds: Int           // how long the list of drives is remembered
 
-    static let standard = Polling(dashboardSeconds: 5, menuBarSeconds: 3)
+    static let standard = Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600)
 }
 
 // MARK: - Services

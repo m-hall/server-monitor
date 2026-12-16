@@ -11,7 +11,7 @@ import type { Dashboard, DiskDrive, DiskDriveStatus, Features, ProcessRow } from
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
-import { DiskTable, CACHE_TTL_MS as DISK_LIST_TTL_MS } from './disks.ts';
+import { DiskTable } from './disks.ts';
 import { summarizeStatus, trackedDisks } from './health.ts';
 import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
@@ -161,6 +161,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   const sessions = new SessionStore(settings.sessionHours * 3600_000);
   const throttle = new LoginThrottle();
   const manager = new AppManager(store, procs, settings.dataDir);
+  disks.ttlMs = () => store.polling.disksSeconds * 1000; // the disk refresh rate in the settings, which can change while running
   // HSTS would make a self-signed cert impossible to click through, so only send it with a real one.
   const hsts = !tls.selfSigned;
   const features: Features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit, updates: updates !== null };
@@ -285,7 +286,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
 
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
   // The drives, with when the whole list was last read and how often it is read again (when asked, once that long has passed).
-  const diskList = (drives: DiskDrive[]) => ({ disks: drives.map(withLimits), refreshedAt: disks.readAt, refreshEveryMs: DISK_LIST_TTL_MS });
+  const diskList = (drives: DiskDrive[]) => ({ disks: drives.map(withLimits), refreshedAt: disks.readAt, refreshEveryMs: disks.ttlMs() });
   const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key), store.diskNickname(drive.key), store.diskSymbol(drive.key));
 
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
@@ -364,7 +365,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (url.pathname === '/api/me') return send(res, 200, { username: session.username, csrf: session.csrf, features });
       if (url.pathname === '/api/apps') {
         // the poll rate rides along, so every open dashboard follows a change within one refresh
-        return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.dashboardSeconds, update: updates?.status ?? null });
+        return send(res, 200, { apps: await manager.status(), pollSeconds: store.polling.servicesInAppSeconds, update: updates?.status ?? null });
       }
       let icon: RegExpExecArray | null;
       if ((icon = ROUTES.appIcon.exec(url.pathname))) {
@@ -383,7 +384,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
         const body: Dashboard = {
           system: { ...system, processCount: count },
           status: summarizeStatus(apps, tracked.disks, tracked.error),
-          pollSeconds: store.polling.dashboardSeconds,
+          pollSeconds: store.polling.servicesInAppSeconds,
           update: updates?.status ?? null,
         };
         return send(res, 200, body);
@@ -473,7 +474,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       const body = await readJson(req);
       try {
         const polling = store.setPolling(body.polling);
-        console.log(`${stamp()} poll rates set to dashboard ${polling.dashboardSeconds}s, menu bar ${polling.menuBarSeconds}s by ${session.username} from ${ip}`);
+        console.log(`${stamp()} refresh rates set to services in app ${polling.servicesInAppSeconds}s, services idle ${polling.servicesIdleSeconds}s, disks ${polling.disksSeconds}s by ${session.username} from ${ip}`);
         return send(res, 200, { polling });
       } catch (err) {
         return send(res, 400, { error: (err as Error).message.replace(/^config: /, '') });

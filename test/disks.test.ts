@@ -153,6 +153,20 @@ test('disks: results are remembered for an hour', async (t) => {
   assert.equal(calls, 2);
 });
 
+test('disks: how long results are remembered follows the setting, live', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'] });
+  let calls = 0;
+  let ttl = 60_000;
+  const table = new DiskTable({ reader: reader({ list: async () => { calls += 1; return list; } }), ttlMs: () => ttl });
+  await table.drives();
+  t.mock.timers.tick(30_000);
+  await table.drives();
+  assert.equal(calls, 1);
+  ttl = 10_000; // shortened while running: the list is now old enough to be read again
+  await table.drives();
+  assert.equal(calls, 2);
+});
+
 test('disks: a failure is reported, and not remembered', async (t) => {
   t.mock.method(console, 'error', () => {});
   let failing = true;

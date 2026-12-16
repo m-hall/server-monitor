@@ -269,22 +269,28 @@ extension DiskLimits {
 // MARK: - Poll rates
 
 struct PollingDraft: Equatable {
-    var dashboardSeconds: String
-    var menuBarSeconds: String
+    var servicesInAppSeconds: String
+    var servicesIdleSeconds: String
+    var disksSeconds: String
 
     init(_ polling: Polling) {
-        dashboardSeconds = String(polling.dashboardSeconds)
-        menuBarSeconds = String(polling.menuBarSeconds)
+        servicesInAppSeconds = String(polling.servicesInAppSeconds)
+        servicesIdleSeconds = String(polling.servicesIdleSeconds)
+        disksSeconds = String(polling.disksSeconds)
     }
 
     func build() throws -> Polling {
-        func seconds(_ text: String, _ label: String) throws -> Int {
-            guard let n = parseWholeNumber(text), (1...3600).contains(n) else {
-                throw ValidationError("\(label) must be a whole number of seconds, 1 to 3600.")
+        func seconds(_ text: String, _ label: String, max: Int = 3600) throws -> Int {
+            guard let n = parseWholeNumber(text), (1...max).contains(n) else {
+                throw ValidationError("\(label) must be a whole number of seconds, 1 to \(max).")
             }
             return n
         }
-        return Polling(dashboardSeconds: try seconds(dashboardSeconds, "The dashboard rate"), menuBarSeconds: try seconds(menuBarSeconds, "The menu bar rate"))
+        return Polling(
+            servicesInAppSeconds: try seconds(servicesInAppSeconds, "The services in app refresh rate"),
+            servicesIdleSeconds: try seconds(servicesIdleSeconds, "The services idle refresh rate"),
+            disksSeconds: try seconds(disksSeconds, "The disks refresh rate", max: 86400)
+        )
     }
 }
 

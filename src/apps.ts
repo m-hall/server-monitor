@@ -68,8 +68,8 @@ class AppManager {
   // Long enough that the dashboard and the menu bar polling at about the same moment share one check, short enough
   // that it never hides a fast poll rate: half the quicker of the two intervals, at most 2 seconds.
   cacheMs(): number {
-    const { dashboardSeconds, menuBarSeconds } = this.store.polling;
-    return Math.min(MAX_CACHE_MS, Math.min(dashboardSeconds, menuBarSeconds) * 500);
+    const { servicesInAppSeconds, servicesIdleSeconds } = this.store.polling;
+    return Math.min(MAX_CACHE_MS, Math.min(servicesInAppSeconds, servicesIdleSeconds) * 500);
   }
 
   cachedStatusOf(app: App): Promise<AppStatus> {

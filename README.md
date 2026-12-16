@@ -137,7 +137,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 
 - **Servers.** The first screen lists your servers, each with a coloured dot and a line such as "3 online · 1 offline",
   worked out the same way as the menu bar icon (services set to observe only are left out, tracked drives count). Add,
-  edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and poll rate.
+  edit, reorder (**Edit**) and remove (swipe) them. Each has its own address, login and refresh rates.
 - **Dashboard.** The first tab: how the Mac is doing and what counts toward its status (see "Dashboard tab" below).
   A server older than this tab has no Dashboard tab, and the app opens on Services instead.
 - **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
@@ -156,7 +156,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 - **Updates.** **⋯ → Check for Updates** shows the version the server runs and whether a newer one exists, with its
   release notes, and can **Install and Restart** it (see "Updating from the dashboard or the iPhone" above). A server
   with a newer version available says so in the list. A server from before this feature existed doesn't offer updates, and the app leaves the item out for it.
-- **Settings and login.** The poll rates, and **Change Login** (the account page). Both follow what the server allows:
+- **Settings and login.** The refresh rates, and **Change Login** (the account page). Both follow what the server allows:
   with `server.allowConfigEdit` off the app is read-only for services and settings, and `server.killScope` decides which
   quit buttons show.
 
@@ -297,7 +297,7 @@ session. For a headless Mac, enable automatic login.
 
 The first tab, and the one the page opens on. It has two halves.
 
-**This Mac** shows how the machine is doing, refreshed at the dashboard's poll rate (see "How often things are checked"):
+**This Mac** shows how the machine is doing, refreshed at the services in app refresh rate (see "How often things are checked"):
 
 - **CPU**: how much of the whole machine is in use, split into programs and system, with a graph of the last readings.
 - **Memory**: what Activity Monitor calls Memory Used (app, wired and compressed memory, shown as three parts of one bar),
@@ -400,15 +400,18 @@ on purpose doesn't leave it orange.
 
 ### How often things are checked
 
-**Settings** (top right of the dashboard) sets two rates, in seconds, from 1 to 3600:
+**Settings** (top right of the dashboard) sets three rates, in seconds:
 
-| | Default | |
-| --- | --- | --- |
-| Dashboard | `5` | how often the dashboard refreshes while it's open. Services set to observe only are checked at this rate, and only then |
-| Menu bar | `3` | how often the menu bar app checks the services that count toward its status. This runs the whole time the app is running, so a bigger number means less background work |
+| | Default | Range | |
+| --- | --- | --- | --- |
+| Services in app refresh rate | `5` | 1 to 3600 | how often services are checked while a dashboard or the iPhone app is open. Services set to observe only are checked at this rate, and only then |
+| Services idle refresh rate | `3` | 1 to 3600 | how often the menu bar app checks the services that count toward its status. This runs the whole time the app is running, so a bigger number means less background work |
+| Disks refresh rate | `3600` | 1 to 86400 | how long the list of drives is remembered before it is read in full again (see "Disks tab") |
 
-They take effect straight away, with no restart: open dashboards pick up a change on their next refresh and the menu
-bar app on its next check. They're stored as `polling.dashboardSeconds` and `polling.menuBarSeconds` in `config.json`.
+They take effect straight away, with no restart: open dashboards pick up a change on their next refresh, the menu
+bar app on its next check and the disk list the next time it is asked for. They're stored as `polling.servicesInAppSeconds`,
+`polling.servicesIdleSeconds` and `polling.disksSeconds` in `config.json`. (A `config.json` from before the disk rate
+that has `dashboardSeconds` and `menuBarSeconds` keeps working: they're read as the first two, and renamed the next time the settings are saved.)
 When both are checking at about the same moment they share one check of each service rather than doing it twice.
 
 ## Processes tab
@@ -428,7 +431,7 @@ it is **Mounted** or **Not mounted**, where it is mounted, and how much space is
 plugged in but not mounted (a disk you've ejected the volume of, or one macOS couldn't read) is still listed, with
 **Not mounted** in place of a mount point.
 
-The list is remembered for an hour (the time of the last full refresh is beside **Refresh all**, and its tooltip says how often that
+The list is remembered for the disk refresh rate, an hour unless you change it in Settings (the time of the last full refresh is beside **Refresh all**, and its tooltip says how often that
 happens and counts down to the next; a drive's own Refresh button has when it was last checked in its tooltip), because drives rarely change and
 reading them takes a few `diskutil` calls. The **Refresh** button on a drive (the circular arrow) reads just that drive again, for example after
 you've mounted one of its volumes. **Refresh all** reads everything, which is also how a drive you've just plugged in

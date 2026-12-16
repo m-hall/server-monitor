@@ -55,7 +55,7 @@ final class ServerModel {
     private(set) var disks: [DiskDriveStatus] = []
     private(set) var disksRefresh: DisksRefresh?   // when the server last read every drive, and how often it does
     private(set) var polling: Polling = .standard
-    private(set) var pollSeconds = Polling.standard.dashboardSeconds
+    private(set) var pollSeconds = Polling.standard.servicesInAppSeconds
     private(set) var lastUpdated: Date?
     /// Where the server stands on new versions of itself; nil from a server that doesn't look for them.
     private(set) var update: UpdateStatus?
@@ -368,7 +368,7 @@ final class ServerModel {
 
     func savePolling(_ polling: Polling) async throws {
         self.polling = try await client.set(polling: polling)
-        pollSeconds = self.polling.dashboardSeconds
+        pollSeconds = self.polling.servicesInAppSeconds
     }
 
     func saveDisk(_ drive: DiskDriveStatus, limits: DiskLimits?, tracked: Bool, nickname: String) async throws {

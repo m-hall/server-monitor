@@ -81,7 +81,7 @@ export interface DiskReader {
 
 // Drives rarely change, and reading them costs a few processes. A drive that has just been plugged in or ejected is
 // picked up with the refresh buttons instead.
-export const CACHE_TTL_MS = 60 * 60_000;
+export const CACHE_TTL_MS = 60 * 60_000; // the default; the server sets it from the disk refresh rate in its settings
 const SPACE_TIMEOUT_MS = 3000;
 
 // APFS volumes that macOS creates for itself. They are real, but nobody goes looking for them.
@@ -343,9 +343,12 @@ class DiskTable {
   reader: DiskReader;
   cache: { at: number; promise: Promise<DiskDrive[]> } | null;
   lastLoggedAt: number;
+  // How long the list is remembered, asked each time so a change of setting counts straight away.
+  ttlMs: () => number;
 
-  constructor({ reader = macDisks }: { reader?: DiskReader } = {}) {
+  constructor({ reader = macDisks, ttlMs = () => CACHE_TTL_MS }: { reader?: DiskReader; ttlMs?: () => number } = {}) {
     this.reader = reader;
+    this.ttlMs = ttlMs;
     this.cache = null;
     this.lastLoggedAt = 0;
   }
@@ -355,9 +358,9 @@ class DiskTable {
     return this.cache?.at ?? null;
   }
 
-  // Kept for an hour, and shared by everyone who asks in that time.
+  // Kept for the disk refresh rate (an hour unless changed), and shared by everyone who asks in that time.
   drives(): Promise<DiskDrive[]> {
-    if (this.cache && Date.now() - this.cache.at < CACHE_TTL_MS) return this.cache.promise;
+    if (this.cache && Date.now() - this.cache.at < this.ttlMs()) return this.cache.promise;
     return this.reload();
   }
 

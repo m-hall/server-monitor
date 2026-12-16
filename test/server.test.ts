@@ -315,6 +315,9 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['Sti', false]]);
   const listed = (await get('/api/disks')).json;
   assert.equal(listed.refreshEveryMs, 60 * 60_000);
+  await send('PUT', '/api/config/polling', { polling: { disksSeconds: 600 } }); // the disk refresh rate setting, live
+  assert.equal((await get('/api/disks')).json.refreshEveryMs, 600_000);
+  await send('PUT', '/api/config/polling', { polling: {} });
   assert.ok(Math.abs(listed.refreshedAt - Date.now()) < 60_000, 'the list says when it was last read');
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true, nickname: 'usb' })).json.nickname, 'usb');
   assert.deepEqual((await get('/api/disks')).json.disks.map((d: any) => [d.nickname, d.customNickname]), [['usb', true]]);
@@ -532,9 +535,9 @@ test('editing services from the UI persists', async (t) => {
 test('poll rates are shown to the dashboard and changed live', async (t) => {
   const { get, send, file, store } = await boot(t);
   assert.equal((await get('/api/apps')).json.pollSeconds, 5);
-  assert.deepEqual((await get('/api/config')).json.polling, { dashboardSeconds: 5, menuBarSeconds: 3 });
+  assert.deepEqual((await get('/api/config')).json.polling, { servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600 });
 
-  const polling = { dashboardSeconds: 15, menuBarSeconds: 45 };
+  const polling = { servicesInAppSeconds: 15, servicesIdleSeconds: 45, disksSeconds: 600 };
   const saved = await send('PUT', '/api/config/polling', { polling });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.json.polling, polling);
@@ -544,7 +547,7 @@ test('poll rates are shown to the dashboard and changed live', async (t) => {
   assert.deepEqual((await get('/api/config')).json.polling, polling);
 
   const before = fs.readFileSync(file, 'utf8');
-  for (const bad of [{ dashboardSeconds: 0, menuBarSeconds: 3 }, { dashboardSeconds: 5, menuBarSeconds: 'x' }, { dashboardSeconds: 5, menuBarSeconds: 7200 }]) {
+  for (const bad of [{ servicesInAppSeconds: 0 }, { servicesIdleSeconds: 'x' }, { servicesIdleSeconds: 7200 }, { disksSeconds: 0 }, { disksSeconds: 90000 }]) {
     const res = await send('PUT', '/api/config/polling', { polling: bad });
     assert.equal(res.status, 400);
     assert.match(res.json.error, /seconds/);
@@ -563,7 +566,7 @@ test('allowConfigEdit:false makes the config read-only', async (t) => {
   const app = { id: 'b', name: 'B', check: { type: 'port', port: 9 } };
   assert.equal((await send('PUT', '/api/config/apps/b', { app })).status, 403);
   assert.equal((await send('DELETE', '/api/config/apps/a', {})).status, 403);
-  assert.equal((await send('PUT', '/api/config/polling', { polling: { dashboardSeconds: 9, menuBarSeconds: 9 } })).status, 403);
+  assert.equal((await send('PUT', '/api/config/polling', { polling: { servicesInAppSeconds: 9, servicesIdleSeconds: 9 } })).status, 403);
 });
 
 test('config changes need a signed-in session with the CSRF token, but no password', async (t) => {

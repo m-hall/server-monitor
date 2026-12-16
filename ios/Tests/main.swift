@@ -41,7 +41,7 @@ let minimal = StoredApp(id: "a", name: "A", check: StoredCheck(type: .port, port
 // A drive's default nickname: the first letter of each word, or the first 3 letters of a one-word name.
 check(Format.countdown(seconds: 42.2) == "43s" && Format.countdown(seconds: 0) == "0s" && Format.countdown(seconds: -5) == "0s", "a countdown under a minute is in seconds")
 check(Format.countdown(seconds: 60) == "0:01" && Format.countdown(seconds: 3725) == "1:02" && Format.countdown(seconds: 3600) == "1:00", "a countdown of a minute or more is hours and minutes")
-check(Format.refreshEvery(seconds: 3600) == "hour" && Format.refreshEvery(seconds: 900) == "15 minutes", "the refresh rate is an hour or minutes")
+check(Format.refreshEvery(seconds: 3600) == "hour" && Format.refreshEvery(seconds: 900) == "15 minutes" && Format.refreshEvery(seconds: 90) == "90 seconds" && Format.refreshEvery(seconds: 7200) == "2 hours" && Format.refreshEvery(seconds: 60) == "minute", "the refresh rate is hours, minutes or seconds")
 check(decode(DisksResponse.self, #"{"disks":[],"refreshedAt":1000000,"refreshEveryMs":3600000}"#)?.refresh?.next == Date(timeIntervalSince1970: 4600), "the disk list says when it was read and when it will be again")
 check(decode(DisksResponse.self, #"{"disks":[]}"#)?.refresh == nil, "a server from before the refresh time gives none")
 check(Format.defaultNickname("Plex Media Server") == "PMS", "a nickname defaults to the first letter of each word")
@@ -302,8 +302,9 @@ check((try? limitsDraft.build(driveBytes: 1000)) == .standard, "limits: the defa
 limitsDraft.stormy = LevelDraft(value: "10", unit: .percent)
 check((try? limitsDraft.build(driveBytes: 1000)) == nil, "limits: the form refuses levels in the wrong order")
 
-check((try? PollingDraft(Polling(dashboardSeconds: 5, menuBarSeconds: 3)).build()) == Polling(dashboardSeconds: 5, menuBarSeconds: 3), "polling: as shown")
-check((try? PollingDraft(Polling(dashboardSeconds: 0, menuBarSeconds: 3)).build()) == nil && (try? PollingDraft(Polling(dashboardSeconds: 5, menuBarSeconds: 4000)).build()) == nil, "polling: 1 to 3600 seconds")
+check((try? PollingDraft(Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600)).build()) == Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 3600), "polling: as shown")
+check((try? PollingDraft(Polling(servicesInAppSeconds: 0, servicesIdleSeconds: 3, disksSeconds: 3600)).build()) == nil && (try? PollingDraft(Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 4000, disksSeconds: 3600)).build()) == nil, "polling: 1 to 3600 seconds for services")
+check((try? PollingDraft(Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 86400)).build()) != nil && (try? PollingDraft(Polling(servicesInAppSeconds: 5, servicesIdleSeconds: 3, disksSeconds: 86401)).build()) == nil, "polling: up to a day for disks")
 var login = LoginChangeDraft(username: "mia", current: "old", password: "a-long-new-password", confirm: "a-long-new-password")
 check((try? login.validate()) != nil, "login: a good change")
 login.password = "short"; login.confirm = "short"
@@ -503,10 +504,10 @@ check(afterDelete?.apps.contains { $0.id == "sleeper" } == false, "server: delet
 if case .http(let status, _)? = await failure({ try await client.delete(appID: "sleeper") }) { check(status == 404, "server: deleting what isn't there is a 404") } else { check(false, "server: deleting what isn't there is a 404") }
 
 // settings
-let polled = try? await client.set(polling: Polling(dashboardSeconds: 7, menuBarSeconds: 9))
+let polled = try? await client.set(polling: Polling(servicesInAppSeconds: 7, servicesIdleSeconds: 9, disksSeconds: 600))
 let afterPolling = try? await client.apps()
-check(polled == Polling(dashboardSeconds: 7, menuBarSeconds: 9) && afterPolling?.pollSeconds == 7, "server: poll rates change at once")
-if case .http(let status, _)? = await failure({ try await client.set(polling: Polling(dashboardSeconds: 0, menuBarSeconds: 9)) }) { check(status == 400, "server: refuses a poll rate of zero") } else { check(false, "server: refuses a poll rate of zero") }
+check(polled == Polling(servicesInAppSeconds: 7, servicesIdleSeconds: 9, disksSeconds: 600) && afterPolling?.pollSeconds == 7, "server: poll rates change at once")
+if case .http(let status, _)? = await failure({ try await client.set(polling: Polling(servicesInAppSeconds: 0, servicesIdleSeconds: 9, disksSeconds: 600)) }) { check(status == 400, "server: refuses a poll rate of zero") } else { check(false, "server: refuses a poll rate of zero") }
 _ = try? await client.set(polling: .standard)
 
 // drives

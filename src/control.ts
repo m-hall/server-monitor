@@ -62,7 +62,7 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
           selfSigned: tls.selfSigned,
           needsSetup: needsSetup(),
           certificateNames: store.config.server.tls.altNames, // the names the menu bar app offers to edit
-          pollSeconds: store.polling.menuBarSeconds, // changed from the dashboard; the menu bar app follows it
+          pollSeconds: store.polling.servicesIdleSeconds, // changed from the dashboard; the menu bar app follows it
           apps: apps.map(({ id, name, status, detail, canStart }) => ({ id, name, status, detail, canStart })),
           disks: tracked.disks,
         });
