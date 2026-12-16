@@ -194,7 +194,7 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .spark-line.in { stroke: var(--accent); }
 .spark-line.out { stroke: var(--muted); }
 
-.counted { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.counted { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .counted-row {
   display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px;
   background: var(--card); border: 1px solid var(--border); border-radius: 10px;
