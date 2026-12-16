@@ -131,19 +131,21 @@ struct SymbolGlyph: View {
     }
 }
 
-/// The icon of the Mac app a service is, fetched from the server once and kept. Should the picture not come (the app was
-/// removed since the last look), nothing is shown rather than a blank.
+/// The icon of the Mac app a service is, fetched from the server once and kept. Its place is held while it comes, so that
+/// nothing jumps (and so there is a view for the fetch to hang from: SwiftUI never runs a task on an empty one).
 struct AppIconImage: View {
     let model: ServerModel
     let id: String
     var size: CGFloat = 28
 
     var body: some View {
-        Group {
+        ZStack {
+            Color.clear
             if let image = model.appIcons[id] {
-                Image(uiImage: image).resizable().scaledToFit().frame(width: size, height: size).accessibilityHidden(true)
+                Image(uiImage: image).resizable().scaledToFit().accessibilityHidden(true)
             }
         }
+        .frame(width: size, height: size)
         .task(id: id) { await model.loadAppIcon(id) }
     }
 }
