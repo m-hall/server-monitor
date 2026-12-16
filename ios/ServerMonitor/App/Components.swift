@@ -166,6 +166,35 @@ struct FormError: View {
     }
 }
 
+/// A form section that folds away behind its title. The footer is only shown while it's open.
+struct CollapsibleSection<Content: View, Footer: View>: View {
+    let title: String
+    @State private var expanded: Bool
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let footer: () -> Footer
+
+    init(_ title: String, expanded: Bool, @ViewBuilder content: @escaping () -> Content, @ViewBuilder footer: @escaping () -> Footer) {
+        self.title = title
+        _expanded = State(initialValue: expanded)
+        self.content = content
+        self.footer = footer
+    }
+
+    var body: some View {
+        Section {
+            DisclosureGroup(title, isExpanded: $expanded, content: content)
+        } footer: {
+            if expanded { footer() }
+        }
+    }
+}
+
+extension CollapsibleSection where Footer == EmptyView {
+    init(_ title: String, expanded: Bool, @ViewBuilder content: @escaping () -> Content) {
+        self.init(title, expanded: expanded, content: content) { EmptyView() }
+    }
+}
+
 extension View {
     /// The kind of text field a command or an id wants: no capital letters, no corrections.
     func literalInput() -> some View {

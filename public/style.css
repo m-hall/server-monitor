@@ -172,6 +172,10 @@ dialog label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--muted);
 dialog label.check { display: flex; }
 dialog fieldset { border: 1px solid var(--border); border-radius: 10px; display: grid; gap: 10px; margin: 0; padding: 12px; }
 dialog legend { padding: 0 6px; font-size: 0.85rem; color: var(--text); }
+dialog details.section { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+dialog details.section > summary { cursor: pointer; font-size: 0.85rem; color: var(--text); }
+dialog details.section > :not(summary) { margin-top: 10px; }
+dialog .sub { font-size: 0.88rem; color: var(--muted); }
 .group { display: grid; gap: 10px; }
 .hint { color: var(--muted); font-size: 0.82rem; margin: 0; }
 .actions { display: flex; gap: 8px; align-items: center; }

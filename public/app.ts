@@ -947,8 +947,8 @@ function openLimits(drive: DiskDriveStatus): void {
   $('limits-reset').hidden = !drive.customLimits;
   showLevel(drive.limits.cloudy, f.cloudyValue, f.cloudyUnit);
   showLevel(drive.limits.stormy, f.stormyValue, f.stormyUnit);
+  $<HTMLDetailsElement>('section-levels').open = false; // the levels are usually left alone
   $<HTMLDialogElement>('limits-dialog').showModal();
-  f.cloudyValue.focus();
 }
 
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
@@ -969,6 +969,14 @@ $<HTMLFormElement>('limits-form').addEventListener('submit', (e) => {
   const f = limitsForm();
   saveLimits({ cloudy: readLevel(f.cloudyValue, f.cloudyUnit), stormy: readLevel(f.stormyValue, f.stormyUnit) });
 });
+
+// ---------- collapsible sections ----------
+
+// A browser can't point at an invalid control inside a closed section, and then the form silently refuses to submit.
+document.addEventListener('invalid', (e) => {
+  const section = (e.target as Element).closest('details');
+  if (section) section.open = true;
+}, true);
 
 // ---------- editor ----------
 
@@ -1040,6 +1048,10 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
     ? { icon: () => appIcon(detected), note: 'the app\'s own icon' }
     : { icon: null, note: app ? 'no app icon found, so none' : 'the app\'s own icon, if it is one' });
   syncEditorGroups();
+  // Starting it is optional, and so is the check once the service exists, so those stay folded away. A new service has
+  // to say how to tell it's healthy, so that section starts open.
+  $<HTMLDetailsElement>('section-healthy').open = isNew;
+  $<HTMLDetailsElement>('section-start').open = false;
   $<HTMLDialogElement>('editor').showModal();
   f.name.focus();
 }

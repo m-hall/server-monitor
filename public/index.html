@@ -108,8 +108,8 @@
       <label>ID <input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" title="lowercase letters, digits, - and _"></label>
       <label>Description <input name="description" maxlength="200"></label>
 
-      <fieldset>
-        <legend>How do we know it's healthy?</legend>
+      <details class="section" id="section-healthy">
+        <summary>How do we know it's healthy?</summary>
         <label>Check type
           <select name="checkType">
             <option value="process">A process is running</option>
@@ -135,10 +135,10 @@
           <label>Expected status (blank = any below 400) <input name="expectStatus" type="number" min="100" max="599"></label>
           <label class="check"><input name="insecure" type="checkbox"> Accept self-signed certificate</label>
         </div>
-      </fieldset>
+      </details>
 
-      <fieldset data-for-not="process">
-        <legend>Process to watch (optional)</legend>
+      <details class="section" open data-for-not="process">
+        <summary>Process to watch (optional)</summary>
         <p class="hint">Lets you quit the process when the check fails, and shows its CPU and memory.</p>
         <div class="group">
           <label>Match process by
@@ -149,10 +149,10 @@
           </label>
           <label>Value <input name="procMatchValue" maxlength="300"></label>
         </div>
-      </fieldset>
+      </details>
 
-      <fieldset>
-        <legend>Starting it</legend>
+      <details class="section" id="section-start">
+        <summary>Starting it</summary>
         <label>Start command (runs as you, in /bin/sh)
           <textarea name="start" rows="2" spellcheck="false" placeholder="open -a 'My App'"></textarea>
         </label>
@@ -160,7 +160,7 @@
         <label>Wait this many seconds before calling a started app unresponsive
           <input name="startGraceSeconds" type="number" min="0" max="3600" value="30">
         </label>
-      </fieldset>
+      </details>
 
       <p id="editor-error" class="error" role="alert"></p>
       <div class="actions">
@@ -186,8 +186,8 @@
   <dialog id="settings-dialog">
     <form id="settings-form" method="dialog" autocomplete="off">
       <h2>Settings</h2>
-      <fieldset>
-        <legend>How often to check (seconds)</legend>
+      <details class="section" open>
+        <summary>How often to check (seconds)</summary>
         <label>Dashboard
           <input name="dashboardSeconds" type="number" min="1" max="3600" step="1" required>
         </label>
@@ -198,12 +198,12 @@
         </label>
         <p class="hint">How often the menu bar app checks the services that count toward its status. It does this the
           whole time the app is running, so a lower number means more background work.</p>
-      </fieldset>
-      <fieldset>
-        <legend>This browser</legend>
+      </details>
+      <details class="section" open>
+        <summary>This browser</summary>
         <label class="check"><input name="showSummary" type="checkbox"> Show the status summary on the Dashboard tab</label>
         <p class="hint">The "Everything is fine" card at the top. Remembered by this browser only.</p>
-      </fieldset>
+      </details>
       <p id="settings-error" class="error" role="alert"></p>
       <div class="actions">
         <span class="spacer"></span>
@@ -243,30 +243,33 @@
       <p id="limits-hint" class="hint"></p>
       <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
       <div id="disk-symbol-picker"></div>
-      <fieldset>
-        <legend>&#9729;&#65039; Cloudy from</legend>
-        <div class="level">
-          <input name="cloudyValue" type="number" min="0" step="any" required aria-label="Cloudy level">
-          <select name="cloudyUnit" aria-label="Cloudy level unit">
-            <option value="%">% of the drive</option>
-            <option value="GB">GB used</option>
-            <option value="TB">TB used</option>
-          </select>
+      <details class="section" id="section-levels">
+        <summary>&#9729;&#65039; Cloudy and &#9928;&#65039; stormy levels</summary>
+        <div class="group">
+          <span class="sub">&#9729;&#65039; Cloudy from</span>
+          <div class="level">
+            <input name="cloudyValue" type="number" min="0" step="any" required aria-label="Cloudy level">
+            <select name="cloudyUnit" aria-label="Cloudy level unit">
+              <option value="%">% of the drive</option>
+              <option value="GB">GB used</option>
+              <option value="TB">TB used</option>
+            </select>
+          </div>
         </div>
-      </fieldset>
-      <fieldset>
-        <legend>&#9928;&#65039; Stormy from</legend>
-        <div class="level">
-          <input name="stormyValue" type="number" min="0" step="any" required aria-label="Stormy level">
-          <select name="stormyUnit" aria-label="Stormy level unit">
-            <option value="%">% of the drive</option>
-            <option value="GB">GB used</option>
-            <option value="TB">TB used</option>
-          </select>
+        <div class="group">
+          <span class="sub">&#9928;&#65039; Stormy from</span>
+          <div class="level">
+            <input name="stormyValue" type="number" min="0" step="any" required aria-label="Stormy level">
+            <select name="stormyUnit" aria-label="Stormy level unit">
+              <option value="%">% of the drive</option>
+              <option value="GB">GB used</option>
+              <option value="TB">TB used</option>
+            </select>
+          </div>
         </div>
-      </fieldset>
-      <p class="hint">Below the cloudy level the drive is &#9728;&#65039; sunny. Each level is either a share of the drive
-        or an amount of used space (GB and TB are 1000-based, as Finder counts them).</p>
+        <p class="hint">Below the cloudy level the drive is &#9728;&#65039; sunny. Each level is either a share of the drive
+          or an amount of used space (GB and TB are 1000-based, as Finder counts them).</p>
+      </details>
       <p id="limits-error" class="error" role="alert"></p>
       <div class="actions">
         <button id="limits-reset" type="button">Use the defaults</button>

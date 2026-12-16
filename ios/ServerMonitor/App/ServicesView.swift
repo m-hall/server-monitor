@@ -204,7 +204,8 @@ struct ServiceEditorView: View {
                     }
                 }
 
-                Section {
+                // A new service has to say how to tell it's healthy, so that starts open; the rest is optional.
+                CollapsibleSection("How do we know it's healthy?", expanded: target.original == nil) {
                     Picker("Check type", selection: $draft.checkType) {
                         Text("A process is running").tag(StoredCheck.Kind.process)
                         Text("A TCP port accepts connections").tag(StoredCheck.Kind.port)
@@ -221,21 +222,17 @@ struct ServiceEditorView: View {
                         TextField("Expected status (blank: any below 400)", text: $draft.expectStatus).keyboardType(.numberPad)
                         Toggle("Accept a self-signed certificate", isOn: $draft.insecure)
                     }
-                } header: {
-                    Text("How do we know it's healthy?")
                 }
 
                 if draft.checkType != .process {
-                    Section {
+                    CollapsibleSection("Process to watch (optional)", expanded: true) {
                         matcherFields(by: $draft.procMatchBy, value: $draft.procMatchValue)
-                    } header: {
-                        Text("Process to watch (optional)")
                     } footer: {
                         Text("Lets you quit the process when the check fails, and shows its CPU and memory.")
                     }
                 }
 
-                Section {
+                CollapsibleSection("Starting it", expanded: false) {
                     TextField("Start command", text: $draft.start, axis: .vertical)
                         .lineLimit(2...6)
                         .font(.body.monospaced())
@@ -246,8 +243,6 @@ struct ServiceEditorView: View {
                             .keyboardType(.numberPad)
                             .multilineTextAlignment(.trailing)
                     }
-                } header: {
-                    Text("Starting it")
                 } footer: {
                     Text("The command runs on the server as the user it runs as, in /bin/sh. The grace period is how long a started service has to come up before it is called unresponsive.")
                 }

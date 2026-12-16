@@ -26,10 +26,9 @@ struct LimitsView: View {
                 Section {
                     TextField("Nickname", text: $draft.nickname, prompt: Text(Format.defaultNickname(drive.name))).literalInput()
                 }
-                level("☁️ Cloudy from", $draft.cloudy)
-                level("⛈️ Stormy from", $draft.stormy)
-                Section {
-                    EmptyView()
+                CollapsibleSection("☁️ Cloudy and ⛈️ stormy levels", expanded: false) {
+                    level("☁️ Cloudy from", $draft.cloudy)
+                    level("⛈️ Stormy from", $draft.stormy)
                 } footer: {
                     Text("Below the cloudy level the drive is ☀️ sunny. Each level is either a share of the drive or an amount of used space (GB and TB are 1000-based, as Finder counts them).")
                 }
@@ -52,7 +51,8 @@ struct LimitsView: View {
     }
 
     private func level(_ title: String, _ level: Binding<LevelDraft>) -> some View {
-        Section(title) {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote).foregroundStyle(.secondary)
             HStack {
                 TextField("Level", text: level.value).keyboardType(.decimalPad)
                 Picker("Unit", selection: level.unit) {
@@ -93,17 +93,13 @@ struct PollingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section {
+                CollapsibleSection("Dashboard (seconds)", expanded: true) {
                     TextField("Dashboard", text: $draft.dashboardSeconds).keyboardType(.numberPad)
-                } header: {
-                    Text("Dashboard (seconds)")
                 } footer: {
                     Text("How often a dashboard refreshes while it's open, here included. Services that don't count toward the status are only checked at this rate, and only then.")
                 }
-                Section {
+                CollapsibleSection("Menu bar (seconds)", expanded: true) {
                     TextField("Menu bar", text: $draft.menuBarSeconds).keyboardType(.numberPad)
-                } header: {
-                    Text("Menu bar (seconds)")
                 } footer: {
                     Text("How often the Mac's menu bar app checks the services that count toward its status. It does this the whole time the app is running, so a lower number means more background work.")
                 }
