@@ -500,7 +500,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
   }
-  head.append(el('span', 'dot'), name, el('div', 'state', app.status));
+  head.append(name, el('div', 'state', app.status));
 
   const info = el('div', 'info');
   if (app.description) info.append(el('div', 'sub', app.description));
@@ -676,7 +676,7 @@ function renderDisks(): void {
 }
 
 function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
-  const card = el('div', 'card disk');
+  const card = el('div', `card disk zone-${drive.zone ?? 'unknown'}`);
   const head = el('div', 'disk-head');
   const title = el('div', 'name', drive.name);
   const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];

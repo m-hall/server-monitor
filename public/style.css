@@ -60,14 +60,17 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .apps { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: 1fr; }
 @media (min-width: 640px) { .apps { grid-template-columns: repeat(2, 1fr); } }
 @media (min-width: 900px) { .apps { grid-template-columns: repeat(3, 1fr); } }
-.app { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; min-width: 0; }
+/* A service card, a disk card and a dashboard tile show their status as the colour of their border. */
+:is(.app, .disk, .counted-row) { border: 2px solid var(--muted); }
+:is(.app, .disk, .counted-row):is(.online, .zone-sunny) { border-color: var(--online); }
+:is(.app, .disk, .counted-row):is(.starting, .unresponsive, .zone-cloudy) { border-color: var(--starting); }
+:is(.app, .disk, .counted-row):is(.offline, .zone-stormy) { border-color: var(--offline); }
+:is(.app, .counted-row).starting { animation: pulse-border 1s infinite alternate; }
+.app { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; min-width: 0; }
 .app-head { display: flex; align-items: center; gap: 10px; }
 .app-head .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--muted); }
-.online .dot { background: var(--online); }
-.offline .dot { background: var(--offline); }
-.starting .dot { background: var(--starting); animation: pulse 1s infinite alternate; }
-@keyframes pulse { to { opacity: 0.3; } }
+@keyframes pulse-border { to { border-color: var(--border); } }
 .info { min-width: 0; }
 .name { font-weight: 600; }
 .sub { color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
@@ -98,8 +101,6 @@ button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; s
   padding: 4px 8px; border-radius: 6px; font-size: 0.8rem;
   background: var(--text); color: var(--bg);
 }
-.unresponsive .dot { background: var(--starting); }
-.unresponsive { border-color: var(--starting); }
 .details { display: grid; gap: 8px; }
 .proc-line { font-size: 0.85rem; overflow-wrap: anywhere; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
@@ -114,7 +115,7 @@ td .cmd { display: block; color: var(--muted); font-size: 0.75rem; max-width: 36
 .flag { color: var(--offline); font-weight: 600; }
 .badge { background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; font-size: 0.75rem; color: var(--muted); }
 .disks { display: grid; gap: 12px; }
-.disk { display: grid; gap: 10px; }
+.disk { display: grid; gap: 10px; padding: 15px; }
 .disk-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .disk-head .name { flex: 1; }
 .disk-head .nickname { color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
@@ -197,12 +198,8 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .counted { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .counted-row {
   display: flex; align-items: center; min-width: 0; padding: 7px 10px;
-  background: var(--card); border: 2px solid var(--muted); border-radius: 10px;
+  background: var(--card); border-radius: 10px;
 }
 .counted-row .name { min-width: 0; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .counted-notes { display: grid; gap: 4px; margin-top: 8px; }
 .counted-notes:empty { display: none; }
-.counted-row.online, .counted-row.zone-sunny { border-color: var(--online); }
-.counted-row.starting, .counted-row.unresponsive, .counted-row.zone-cloudy { border-color: var(--starting); }
-.counted-row.offline, .counted-row.zone-stormy { border-color: var(--offline); }
-.counted-row.starting { animation: pulse 1s infinite alternate; }
