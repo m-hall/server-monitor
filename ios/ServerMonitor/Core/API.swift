@@ -255,9 +255,14 @@ struct DiskDriveStatus: Codable, Equatable, Identifiable, Sendable {
     var limits: DiskLimits
     var customLimits: Bool   // false: `limits` are the defaults
     var tracked: Bool        // counted in the server's status (the colour of the menu bar icon on the Mac)
+    var nickname: String?    // missing from a server older than nicknames; use `label`
+    var customNickname: Bool?   // false: `nickname` is the default
     var zone: SpaceZone?     // nil when the drive's use is not known
     var cloudyFromBytes: Double
     var stormyFromBytes: Double
+
+    /// What it is called in a small space: its nickname, as the server worked it out.
+    var label: String { nickname ?? Format.defaultNickname(name) }
 }
 
 // MARK: - Responses
@@ -352,9 +357,12 @@ struct SystemStats: Codable, Equatable, Sendable {
 struct TrackedDisk: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
+    var nickname: String?   // missing from a server older than nicknames; use `label`
     var zone: SpaceZone?   // nil when the drive's use is not known
     var usedBytes: Int64?
     var sizeBytes: Int64
+
+    var label: String { nickname ?? Format.defaultNickname(name) }
 }
 
 struct StatusService: Codable, Equatable, Identifiable, Sendable {

@@ -1,4 +1,5 @@
 import type { DiskDrive, DiskDriveStatus, DiskLimits, SpaceLevel, SpaceZone } from './api.ts';
+import { defaultNickname } from './nickname.ts';
 
 // A drive's used space is sunny until it reaches the first level, cloudy until the second, and stormy after that.
 // Levels are written as a share of the drive ({ percent }) or as an amount of used space ({ bytes }). Nothing here
@@ -41,9 +42,9 @@ export function orderProblem(limits: DiskLimits, driveBytes: number | null): str
 }
 
 // A drive with its limits (its own, or the defaults) and the zone those put it in.
-export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean): DiskDriveStatus {
+export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean, nickname: string | null = null): DiskDriveStatus {
   const limits = custom ?? DEFAULT_LIMITS;
   const t = thresholds(limits, drive.sizeBytes);
   const known = drive.usedBytes !== null && drive.sizeBytes > 0;
-  return { ...drive, limits, customLimits: custom !== null, tracked, zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
+  return { ...drive, limits, customLimits: custom !== null, tracked, nickname: nickname ?? defaultNickname(drive.name), customNickname: nickname !== null, zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
 }

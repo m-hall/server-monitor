@@ -283,7 +283,7 @@ private struct CountedList: View {
                     row(dot: service.status.color, pulsing: service.status == .starting, title: service.label, detail: service.detail, state: service.status.rawValue)
                 }
                 ForEach(status.disks) { disk in
-                    row(dot: disk.zone?.color ?? .secondary, pulsing: false, title: "\(disk.name) (drive)", detail: space(of: disk), state: disk.zone?.rawValue ?? "unknown")
+                    row(dot: disk.zone?.color ?? .secondary, pulsing: false, title: "\(disk.label) (drive)", detail: space(of: disk), state: disk.zone?.rawValue ?? "unknown")
                 }
                 if status.services.isEmpty && status.disks.isEmpty {
                     note("Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.")

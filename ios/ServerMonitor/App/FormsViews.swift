@@ -23,6 +23,11 @@ struct LimitsView: View {
                          ?? "\(Format.bytes(drive.sizeBytes)) drive. \(drive.customLimits ? "" : "These are the defaults.")")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
+                Section {
+                    TextField("Nickname", text: $draft.nickname, prompt: Text(Format.defaultNickname(drive.name))).literalInput()
+                } footer: {
+                    Text("The nickname is shown on the drive's card and on the Dashboard tab. Left blank, it is the first letter of each word of the name (or the first 3 letters, if the name is one word).")
+                }
                 level("☁️ Cloudy from", $draft.cloudy)
                 level("⛈️ Stormy from", $draft.stormy)
                 Section {
@@ -70,7 +75,7 @@ struct LimitsView: View {
         defer { saving = false }
         do {
             let limits = reset ? nil : try draft.build(driveBytes: drive.sizeBytes)
-            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked)
+            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked, nickname: try draft.buildNickname())
             dismiss()
         } catch {
             self.error = error.localizedDescription

@@ -388,7 +388,7 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.equal(store.isTracked(key), false); // drives are not tracked until you say so
 
     const limits = { cloudy: { percent: 60 }, stormy: { bytes: 900e9 } };
-    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true });
+    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true, nickname: null });
     assert.deepEqual(store.diskLimits(key), limits);
     assert.equal(store.isTracked(key), true);
     assert.deepEqual(stored().diskLimits, { [key]: limits });
@@ -433,6 +433,21 @@ test('disk settings in the config: validated, saved, and put back to the default
     store.setDisk('__proto__', { limits, tracked: true });
     assert.deepEqual(store.diskLimits('__proto__'), limits);
     assert.equal(store.isTracked('__proto__'), true);
+    // a drive's nickname is kept with its limits, and only while one is chosen; leaving it out of a save leaves it be
+    assert.equal(store.diskNickname(key), null);
+    assert.equal(store.setDisk(key, { limits: null, tracked: false, nickname: ' Stick ' }).nickname, 'Stick');
+    assert.equal(store.diskNickname(key), 'Stick');
+    assert.deepEqual(stored().diskNicknames, { [key]: 'Stick' });
+    assert.equal(new ConfigStore(file).diskNickname(key), 'Stick'); // survives a restart
+    store.setDisk(key, { limits: null, tracked: true });
+    assert.equal(store.diskNickname(key), 'Stick');
+    store.setDisk(key, { limits: null, tracked: true, nickname: '  ' });
+    assert.equal(store.diskNickname(key), null);
+    assert.equal('diskNicknames' in stored(), false);
+    assert.throws(() => store.setDisk(key, { limits: null, tracked: true, nickname: 5 }), /nickname must be text/);
+    assert.throws(() => store.setDisk(key, { limits: null, tracked: true, nickname: 'x'.repeat(21) }), /at most 20/);
+    assert.throws(() => normalize({ apps: [], diskNicknames: [] }), /must be an object/);
+    assert.throws(() => normalize({ apps: [], diskNicknames: { x: 3 } }), /must be text/);
     assert.throws(() => normalize({ apps: [], diskLimits: { x: { cloudy: { percent: 9 }, stormy: { percent: 5 } } } }), /higher/);
     assert.throws(() => normalize({ apps: [], trackedDisks: 'disk0' }), /list of drives/);
     assert.throws(() => normalize({ apps: [], trackedDisks: [''] }), /drive key/);

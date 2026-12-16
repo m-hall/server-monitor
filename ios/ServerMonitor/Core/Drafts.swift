@@ -225,11 +225,20 @@ struct LimitsDraft: Equatable {
     var cloudy: LevelDraft
     var stormy: LevelDraft
     var tracked: Bool
+    var nickname: String
 
     init(drive: DiskDriveStatus) {
         cloudy = LevelDraft(level: drive.limits.cloudy)
         stormy = LevelDraft(level: drive.limits.stormy)
         tracked = drive.tracked
+        nickname = drive.customNickname == true ? (drive.nickname ?? "") : ""
+    }
+
+    /// The nickname as it is sent: trimmed, and blank for the default.
+    func buildNickname() throws -> String {
+        let nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        if nickname.count > ServiceDraft.maxNicknameLength { throw ValidationError("The nickname can be at most \(ServiceDraft.maxNicknameLength) characters.") }
+        return nickname
     }
 
     /// The two levels, checked the way the server does: stormy has to be above cloudy. A percentage and an amount can

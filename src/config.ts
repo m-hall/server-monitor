@@ -43,6 +43,7 @@ export interface Config {
   polling: Polling;
   diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
   trackedDisks: Set<string>; // drive keys: these are shown in the menu bar, and count toward the colour of its icon
+  diskNicknames: Map<string, string>; // by drive key; a drive not in here has the default nickname
 }
 
 export const ROOT = path.resolve(import.meta.dirname, '..');
@@ -106,6 +107,14 @@ function validateCheck(check: Raw, where: string): Check {
   }
 }
 
+// A nickname, or null for none (blank means none: the default is worked out when it is needed).
+function validateNickname(value: unknown, where: string): string | null {
+  if (value !== undefined && value !== null && typeof value !== 'string') fail(`${where} must be text`);
+  const nickname = str(value);
+  if (nickname.length > MAX_NICKNAME_LENGTH) fail(`${where} must be at most ${MAX_NICKNAME_LENGTH} characters`);
+  return nickname || null;
+}
+
 function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (!app || typeof app !== 'object') fail(`${where} must be an object`);
   if (typeof app.id !== 'string' || !ID_RE.test(app.id)) {
@@ -114,8 +123,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (seen.has(app.id)) fail(`${where}.id "${app.id}" is duplicated`);
   seen.add(app.id);
   if (!str(app.name)) fail(`${where}.name is required`);
-  if (app.nickname !== undefined && app.nickname !== null && typeof app.nickname !== 'string') fail(`${where}.nickname must be text`);
-  if (str(app.nickname).length > MAX_NICKNAME_LENGTH) fail(`${where}.nickname must be at most ${MAX_NICKNAME_LENGTH} characters`);
+  const nickname = validateNickname(app.nickname, `${where}.nickname`);
   if (app.start !== undefined && app.start !== null && typeof app.start !== 'string') {
     fail(`${where}.start must be a shell command`);
   }
@@ -130,7 +138,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   return {
     id: app.id,
     name: str(app.name),
-    nickname: str(app.nickname) || null,
+    nickname,
     description: str(app.description),
     check,
     // Only needed for port/http checks; a process check already identifies the process.
@@ -224,6 +232,17 @@ function validateCertificateNames(input: unknown): string[] {
   return [...names];
 }
 
+function validateDiskNicknames(raw: Raw | null | undefined, where = 'diskNicknames'): Map<string, string> {
+  const out = new Map<string, string>();
+  if (raw === undefined || raw === null) return out;
+  if (typeof raw !== 'object' || Array.isArray(raw)) fail(`${where} must be an object`);
+  for (const [key, value] of Object.entries(raw)) {
+    const nickname = validateNickname(value, `${where}["${key}"]`);
+    if (nickname) out.set(validateKey(key), nickname);
+  }
+  return out;
+}
+
 function validateKey(key: unknown): string {
   if (typeof key !== 'string' || !key.trim() || key.length > 200) fail('the drive key must be 1 to 200 characters');
   return key;
@@ -263,6 +282,7 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
     polling: validatePolling(raw.polling),
     diskLimits: validateDiskLimits(raw.diskLimits),
     trackedDisks: validateTrackedDisks(raw.trackedDisks),
+    diskNicknames: validateDiskNicknames(raw.diskNicknames),
   };
 }
 
@@ -323,25 +343,40 @@ class ConfigStore {
     return this.config.trackedDisks.has(key);
   }
 
-  // Sets what is kept for one drive, in one write: its limits (`null`: back to the defaults) and whether it is
-  // tracked in the menu bar. `driveBytes`: see validateLimits().
-  setDisk(key: unknown, { limits: input, tracked }: { limits: Raw | null; tracked: unknown }, driveBytes: number | null = null): { limits: DiskLimits | null; tracked: boolean } {
+  // The nickname chosen for a drive, or null if none was (see defaultNickname).
+  diskNickname(key: string): string | null {
+    return this.config.diskNicknames.get(key) ?? null;
+  }
+
+  // Sets what is kept for one drive, in one write: its limits (`null`: back to the defaults), whether it is tracked in
+  // the menu bar, and its nickname (`undefined`: leave it as it is; blank or `null`: back to the default). `driveBytes`:
+  // see validateLimits().
+  setDisk(
+    key: unknown,
+    { limits: input, tracked, nickname: nicknameInput }: { limits: Raw | null; tracked: unknown; nickname?: unknown },
+    driveBytes: number | null = null,
+  ): { limits: DiskLimits | null; tracked: boolean; nickname: string | null } {
     const name = validateKey(key);
     if (typeof tracked !== 'boolean') fail('"tracked" must be true or false');
     const limits = input === null ? null : validateLimits(input, 'limits', driveBytes);
+    const nickname = nicknameInput === undefined ? this.diskNickname(name) : validateNickname(nicknameInput, 'nickname');
     const allLimits = new Map(this.config.diskLimits);
     if (limits) allLimits.set(name, limits);
     else allLimits.delete(name);
     const allTracked = new Set(this.config.trackedDisks);
     if (tracked) allTracked.add(name);
     else allTracked.delete(name);
-    const { diskLimits: _limits, trackedDisks: _tracked, ...rest } = this.raw;
+    const allNicknames = new Map(this.config.diskNicknames);
+    if (nickname) allNicknames.set(name, nickname);
+    else allNicknames.delete(name);
+    const { diskLimits: _limits, trackedDisks: _tracked, diskNicknames: _nicknames, ...rest } = this.raw;
     this.write({
       ...rest,
       ...(allLimits.size ? { diskLimits: Object.fromEntries(allLimits) } : {}),
       ...(allTracked.size ? { trackedDisks: [...allTracked] } : {}),
+      ...(allNicknames.size ? { diskNicknames: Object.fromEntries(allNicknames) } : {}),
     });
-    return { limits, tracked };
+    return { limits, tracked, nickname };
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.

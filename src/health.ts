@@ -65,8 +65,8 @@ export async function trackedDisks(store: ConfigStore, disks: DiskTable): Promis
     return {
       disks: drives
         .filter((d) => store.isTracked(d.key))
-        .map((d) => describeDrive(d, store.diskLimits(d.key), true))
-        .map((d) => ({ id: d.key, name: d.name, zone: d.zone, usedBytes: d.usedBytes, sizeBytes: d.sizeBytes })),
+        .map((d) => describeDrive(d, store.diskLimits(d.key), true, store.diskNickname(d.key)))
+        .map((d) => ({ id: d.key, name: d.name, nickname: d.nickname, zone: d.zone, usedBytes: d.usedBytes, sizeBytes: d.sizeBytes })),
       error: null,
     };
   } catch (err) {

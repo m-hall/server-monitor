@@ -56,6 +56,18 @@ nicknamed.nickname = "  ab "
 check((try? nicknamed.build())?.nickname == "ab", "a nickname is trimmed and sent")
 nicknamed.nickname = String(repeating: "x", count: 21)
 check((try? nicknamed.build()) == nil, "a nickname over 20 characters is refused")
+
+// A drive's nickname
+let nickDriveJSON = #"{"id":"disk0","name":"APPLE SSD AP2048Z","sizeBytes":1000,"internal":true,"solidState":true,"protocol":"Apple Fabric","key":"k","usedBytes":400,"usedUnknown":0,"checkedAt":0,"volumes":[],"limits":{"cloudy":{"percent":80},"stormy":{"percent":95}},"customLimits":false,"tracked":true,"zone":"sunny","cloudyFromBytes":800,"stormyFromBytes":950}"#
+check(decode(DiskDriveStatus.self, nickDriveJSON)?.label == "ASA", "a server from before nicknames gives a drive the default one")
+check(decode(DiskDriveStatus.self, nickDriveJSON.replacingOccurrences(of: #""tracked":true,"#, with: #""tracked":true,"nickname":"ssd","customNickname":true,"#))?.label == "ssd", "a drive's label is the nickname the server sent")
+check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":1,"sizeBytes":10}"#)?.label == "Bac", "so is a tracked drive in an older server's status")
+var driveNickname = LimitsDraft(drive: drive(.sunny))
+check(driveNickname.nickname == "" && (try? driveNickname.buildNickname()) == "", "a drive with no nickname chosen shows a blank one")
+driveNickname.nickname = "  ssd "
+check((try? driveNickname.buildNickname()) == "ssd", "a drive's nickname is trimmed")
+driveNickname.nickname = String(repeating: "x", count: 21)
+check((try? driveNickname.buildNickname()) == nil, "a drive's nickname over 20 characters is refused")
 check(encoded(minimal) == #"{"check":{"port":80,"type":"port"},"id":"a","name":"A"}"#, "a service is sent without the fields it doesn't have")
 
 let statusJSON = #"""
@@ -506,6 +518,9 @@ if let first = disks.first {
     if case .http(let status, let message)? = await failure({ try await client.setDisk(key: first.key, limits: DiskLimits(cloudy: .percent(90), stormy: .percent(80)), tracked: false) }) {
         check(status == 400 && message.contains("stormy"), "server: refuses limits in the wrong order")
     } else { check(false, "server: refuses limits in the wrong order") }
+    try? await client.setDisk(key: first.key, limits: nil, tracked: false, nickname: "tst")
+    let named = (try? await client.disks())?.first { $0.key == first.key }
+    check(named?.label == "tst" && named?.customNickname == true, "server: a drive's nickname is saved")
     try? await client.setDisk(key: first.key, limits: nil, tracked: false)
     let reset = (try? await client.disks())?.first { $0.key == first.key }
     check(reset?.customLimits == false && reset?.tracked == false && reset?.limits == .standard, "server: a drive goes back to the defaults")

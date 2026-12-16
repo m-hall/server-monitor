@@ -229,6 +229,7 @@ actor ServerClient {
         var key: String
         var limits: DiskLimits?
         var tracked: Bool
+        var nickname: String
 
         // `limits: null` is how the server is told to go back to the defaults, so it must be written out.
         func encode(to encoder: Encoder) throws {
@@ -236,9 +237,10 @@ actor ServerClient {
             try c.encode(key, forKey: .key)
             if let limits { try c.encode(limits, forKey: .limits) } else { try c.encodeNil(forKey: .limits) }
             try c.encode(tracked, forKey: .tracked)
+            try c.encode(nickname, forKey: .nickname)
         }
 
-        private enum CodingKeys: String, CodingKey { case key, limits, tracked }
+        private enum CodingKeys: String, CodingKey { case key, limits, tracked, nickname }
     }
 
     private struct InstallBody: Encodable { var version: String }
@@ -287,9 +289,10 @@ actor ServerClient {
         try await call("PUT", "/api/config/polling", body: PollingBody(polling: polling), as: PollingResponse.self).polling
     }
 
-    /// Sets a drive's limits (nil: back to the defaults) and whether it is tracked, in one write.
-    func setDisk(key: String, limits: DiskLimits?, tracked: Bool) async throws {
-        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked), as: DiskSettingResponse.self)
+    /// Sets a drive's limits (nil: back to the defaults), whether it is tracked, and its nickname (blank: back to the
+    /// default), in one write.
+    func setDisk(key: String, limits: DiskLimits?, tracked: Bool, nickname: String = "") async throws {
+        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked, nickname: nickname), as: DiskSettingResponse.self)
     }
 
     /// Changes the login from the account page's form, which answers with a redirect rather than JSON. Every other

@@ -131,7 +131,7 @@ const app = (id: string, status: AppStatus['status'], observeOnly = false): AppS
   id, name: id.toUpperCase(), nickname: id.slice(0, 1), description: '', observeOnly, status, detail: `${id} is ${status}`, canStart: false, canQuit: false,
   processes: [], lastStart: null, checkedAt: 0,
 });
-const disk = (id: string, zone: TrackedDisk['zone']): TrackedDisk => ({ id, name: id, zone, usedBytes: 1, sizeBytes: 10 });
+const disk = (id: string, zone: TrackedDisk['zone']): TrackedDisk => ({ id, name: id, nickname: id.slice(0, 1), zone, usedBytes: 1, sizeBytes: 10 });
 
 test('the overall status is the worst of what counts, as the menu bar icon has it', () => {
   assert.equal(overallHealth([], []), 'none');

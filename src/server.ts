@@ -282,7 +282,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   }
 
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
-  const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key));
+  const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key), store.diskNickname(drive.key));
 
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
     const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
@@ -467,8 +467,8 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       const body = await readJson(req);
       try {
         const size = (await disks.drives()).find((d) => d.key === body.key)?.sizeBytes ?? null;
-        const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked }, size);
-        const what = `${saved.limits ? `limits ${JSON.stringify(saved.limits)}` : 'default limits'}, ${saved.tracked ? 'tracked in the menu bar' : 'not tracked'}`;
+        const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked, nickname: body.nickname }, size);
+        const what = `${saved.limits ? `limits ${JSON.stringify(saved.limits)}` : 'default limits'}, ${saved.tracked ? 'tracked in the menu bar' : 'not tracked'}, ${saved.nickname ? `nickname "${saved.nickname}"` : 'default nickname'}`;
         console.log(`${stamp()} disk "${body.key}" set to ${what} by ${session.username} from ${ip}`);
         return send(res, 200, saved);
       } catch (err) {

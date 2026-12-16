@@ -157,6 +157,8 @@ export interface DiskDriveStatus extends DiskDrive {
   limits: DiskLimits; // the ones set for this drive, or the defaults
   customLimits: boolean; // false: `limits` are the defaults
   tracked: boolean; // shown in the menu bar, and counted in the colour of its icon
+  nickname: string; // the one that was chosen, or the default
+  customNickname: boolean; // false: `nickname` is the default
   zone: SpaceZone | null; // null when the drive's use is not known
   cloudyFromBytes: number; // the limits worked out for this drive's size
   stormyFromBytes: number;
@@ -166,6 +168,7 @@ export interface DiskDriveStatus extends DiskDrive {
 export interface TrackedDisk {
   id: string; // the drive's key
   name: string;
+  nickname: string;
   zone: SpaceZone | null; // null when its use is not known
   usedBytes: number | null;
   sizeBytes: number;

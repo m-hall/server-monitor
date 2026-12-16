@@ -68,6 +68,11 @@ struct DiskSection: View {
                     .font(.caption).foregroundStyle(.secondary)
                 space
                 HStack(spacing: 10) {
+                    Text(drive.label)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Nickname \(drive.label)")
+                    Spacer()
                     if model.canEdit { Button("Limits", action: limits).buttonStyle(.bordered) }
                     Button { Task { await model.refreshDisk(drive) } } label: { Text("Refresh") }
                         .buttonStyle(.bordered)
