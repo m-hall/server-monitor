@@ -83,6 +83,7 @@ const ICONS: Record<string, string[]> = {
   forceQuit: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M9 9l6 6', 'M15 9l-6 6'],
   details: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M12 11v5', 'M12 8h.01'],
   edit: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+  refresh: ['M20 12a8 8 0 1 1-2.3-5.7', 'M20 4v5h-5'],
 };
 
 function icon(name: string): SVGSVGElement {
@@ -734,6 +735,7 @@ function renderDisks(): void {
     ? 'No disks found.'
     : `${state.disks.length} disk${state.disks.length === 1 ? '' : 's'}, ${mounted} of ${volumes.length} volumes mounted`;
   $('disks').replaceChildren(...cards);
+  if (tipTarget && !tipTarget.isConnected) hideTip(); // the button it described was just replaced
 }
 
 function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
@@ -754,12 +756,11 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
     badge.title = 'Tracked: listed in the menu bar menu, and counted in the colour of its icon';
     title.append(' ', badge);
   }
-  const refresh = button('Refresh', 'small', () => refreshDisk(drive, refresh));
-  refresh.title = 'Read this disk again. The list is otherwise remembered for an hour.';
+  const refresh = iconButton('refresh', 'Refresh: read this disk again (the list is otherwise remembered for an hour)', '', () => refreshDisk(drive, refresh));
   const nickname = el('span', 'nickname', drive.nickname);
   nickname.title = 'Nickname';
   head.append(nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
-  if (state.features.canEdit) head.append(button('Limits', 'small', () => openLimits(drive)));
+  if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
 

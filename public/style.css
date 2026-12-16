@@ -116,7 +116,7 @@ input, select, textarea {
 button.danger { background: var(--offline); border-color: var(--offline); color: #fff; }
 button.small { padding: 4px 10px; font-size: 0.85rem; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
-.actions-row button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
+:is(.actions-row, .disk-head) button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
 button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tooltip {
   position: fixed; z-index: 1000; pointer-events: none; white-space: nowrap;

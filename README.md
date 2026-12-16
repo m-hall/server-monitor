@@ -143,7 +143,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 - **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
   editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
-- **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's **Limits** and tracking.
+- **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's limits and tracking (its **Edit** button).
 - **Notifications.** The bell button turns on local notifications, with no push service or account involved. Each can be
   switched off: a service that counts toward the status goes offline or stops responding; a tracked drive reaches a worse
   zone (sunny to cloudy, cloudy to stormy); a server can't be connected to (it stops answering, needs you to sign in
@@ -370,7 +370,7 @@ unusual arguments it's only a guess.
 
 ### Nicknames
 
-Drives can have a **Nickname**: set one in a drive's **Limits** on the Disks tab (`diskNicknames` in `config.json`, filed
+Drives can have a **Nickname**: set one in a drive's **Edit** window on the Disks tab (`diskNicknames` in `config.json`, filed
 under the drive's key like its limits). It is shown at the top left of the drive's card and in place of its name in the
 Dashboard tab's list of what counts toward the status. Left blank it is worked out from the drive's name: the first letter
 of each word, in capitals ("Plex Media Server" is "PMS"), or the first 3 letters of a name that is one word
@@ -419,7 +419,7 @@ plugged in but not mounted (a disk you've ejected the volume of, or one macOS co
 **Not mounted** in place of a mount point.
 
 The list is remembered for an hour (each drive shows when it was last checked), because drives rarely change and
-reading them takes a few `diskutil` calls. **Refresh** on a drive reads just that drive again, for example after
+reading them takes a few `diskutil` calls. The **Refresh** button on a drive (the circular arrow) reads just that drive again, for example after
 you've mounted one of its volumes. **Refresh all** reads everything, which is also how a drive you've just plugged in
 shows up. A drive that has been unplugged disappears when you refresh it.
 
@@ -434,7 +434,7 @@ Each drive is in one of three zones, by how much of it is used (the total of wha
 - ☁️ **cloudy**: from the first level up to the second,
 - ⛈️ **stormy**: from the second level up to full.
 
-Drives start with the defaults, **80%** and **95%**. **Limits** on a drive sets its own. Each level is either a **share of
+Drives start with the defaults, **80%** and **95%**. A drive's **Edit** button (the pencil) sets its own. Each level is either a **share of
 the drive** (`%`) or an **amount of used space** (GB or TB, counted in thousands as Finder does), and the two can be
 different kinds, for example cloudy at 70% and stormy at 1.8 TB. The stormy level has to be higher than the cloudy one.
 **Use the defaults** puts a drive back. A bar shows the three
@@ -455,14 +455,14 @@ when that happens.
 
 ### Tracking a drive in the menu bar
 
-**Limits** on a drive also has **Track this drive in the menu bar**, off by default (`trackedDisks` in `config.json`,
+The same window also has **Track this drive in the menu bar**, off by default (`trackedDisks` in `config.json`,
 a list of the drives' keys). A tracked drive is listed in the menu bar menu with its zone (☀️ green, ☁️ orange, ⛈️ red) and
 how much of it is used, and its zone counts toward the colour of the icon along with the services: cloudy is a
 warning, stormy is a problem. Tracking is separate from the limits, so a drive can be tracked with the default
 80% and 95%.
 
 The menu bar shows what the disk list last read, which is remembered for an hour, so a drive that fills up can take
-up to an hour to show as stormy there. **Refresh** on the drive in the dashboard brings it up to date at once. If
+up to an hour to show as stormy there. The drive's **Refresh** button in the dashboard brings it up to date at once. If
 `diskutil` is slow or fails, the menu bar leaves the drives out for that moment and carries on showing the services.
 
 ### Other details
