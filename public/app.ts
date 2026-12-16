@@ -444,11 +444,11 @@ function renderHero(status: StatusSummary): void {
 function renderCounted(status: StatusSummary): void {
   const box = $('counted');
   const rows: HTMLElement[] = [];
-  // Just the colour and the nickname; the full name and the details are in the tooltip.
+  // Just the nickname, in a tile whose border is the status colour; the full name and the details are in the tooltip.
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     row.title = `${s.name}: ${s.detail}`;
-    row.append(el('span', 'dot'), el('div', 'name', s.nickname));
+    row.append(el('div', 'name', s.nickname));
     rows.push(row);
   }
   for (const d of status.disks) {
@@ -457,7 +457,7 @@ function renderCounted(status: StatusSummary): void {
       ? 'use not known'
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
-    row.append(el('span', 'dot'), el('div', 'name', d.nickname));
+    row.append(el('div', 'name', d.nickname));
     rows.push(row);
   }
   const notes: HTMLElement[] = [];
