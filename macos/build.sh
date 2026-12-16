@@ -3,8 +3,9 @@
 #   macos/build.sh              build
 #   macos/build.sh --install    build, then copy to /Applications (quits a running copy first)
 #
-# The app is self-contained: it embeds the Node binary found on PATH (honouring mise/asdf via .tool-versions)
-# plus the server code, so the Mac running it doesn't need Node installed.
+# The app is self-contained: it embeds a Node binary plus the server code, so the Mac running it doesn't need Node
+# installed. The binary is the one `npm install` downloads (the pinned "node" dev dependency), else EMBED_NODE if set,
+# else the node on PATH (e.g. the one the release workflow installs).
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -17,12 +18,19 @@ unset SDKROOT
 export DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 command -v xcrun >/dev/null || { echo "Xcode or the Command Line Tools are required (xcode-select --install)." >&2; exit 1; }
 
-NODE="${NODE:-$(cd "$ROOT" && command -v node)}"
-[ -x "$NODE" ] || { echo "node not found; set NODE=/path/to/node" >&2; exit 1; }
+# (Not named NODE: `npm run` overwrites that with the node running npm, so an override would never get through.)
+if [ -n "${EMBED_NODE:-}" ]; then
+  NODE="$EMBED_NODE"
+elif [ -x "$ROOT/node_modules/node/bin/node" ]; then
+  NODE="$ROOT/node_modules/node/bin/node"
+else
+  NODE="$(cd "$ROOT" && command -v node || true)"
+fi
+[ -x "$NODE" ] || { echo "node not found; run 'npm install' (it downloads one) or set EMBED_NODE=/path/to/node" >&2; exit 1; }
 # a Homebrew node links to separate dylibs and can't be copied around; the official binary is standalone
 if otool -L "$NODE" | grep -qE '/(opt/homebrew|usr/local)/'; then
   echo "This node ($NODE) depends on Homebrew libraries, so it can't be embedded." >&2
-  echo "Use an official Node binary (e.g. via mise: 'mise install node') or set NODE=..." >&2
+  echo "Run 'npm install' to download the official one, or set EMBED_NODE=/path/to/node" >&2
   exit 1
 fi
 VERSION="$("$NODE" -p "require('$ROOT/package.json').version")"

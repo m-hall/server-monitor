@@ -3,8 +3,10 @@
 A small HTTPS dashboard for a Mac. It shows which of your apps are up, lets you start the ones that aren't, shows
 every running process, lists the disks that are connected, and lets you quit (or force quit) stalled ones. Services are added and edited in the
 browser. It's written in TypeScript, which Node runs directly (no build step), so it needs Node 22.18+ and the `openssl`
-that ships with macOS; it has no npm dependencies at run time. `.tool-versions` pins the Node version it's developed and
-tested on (26.8.1); [mise](https://mise.jdx.dev) or asdf will pick it up automatically.
+that ships with macOS; it has no npm dependencies at run time. The Node version it's developed and tested on (26.8.1)
+is pinned twice: `.tool-versions` (which [mise](https://mise.jdx.dev) or asdf pick up, and CI uses) and the `node`
+dev dependency in `package.json`, so `npm install` downloads that exact official Node into `node_modules/node/`.
+Change both together.
 
 ## macOS app (menu bar + login item)
 
@@ -123,8 +125,9 @@ Notes:
   during the build by `macos/make-icon.swift`, which redraws `tile.svg` with the same numbers, so change both
   together. The menu bar image is a black template image: macOS colours it to suit the menu bar, and the app does the
   same by hand when it draws a status dot next to it.
-- `npm run test:macos` runs the Swift unit tests. The build embeds the Node found on your `PATH` (so
-  `.tool-versions` decides which), and needs an official Node build, not Homebrew's.
+- `npm run test:macos` runs the Swift unit tests. The build embeds the official Node that `npm install`
+  downloaded into `node_modules/node/` (it can't embed Homebrew's). To embed a different one, set `EMBED_NODE=/path/to/node`;
+  with no `node_modules/node` it falls back to the `node` on your `PATH`, as the release workflow does.
 
 ## iOS app (a client for one or many servers)
 

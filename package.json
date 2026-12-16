@@ -22,6 +22,10 @@
   "type": "module",
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "node": "26.8.1",
     "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "node@26.8.1": true
   }
 }
