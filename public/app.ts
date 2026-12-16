@@ -1021,6 +1021,7 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.observeOnly.checked = Boolean(src.observeOnly);
   f.symbol.value = src.symbol && SYMBOLS[src.symbol] ? src.symbol : '';
   showAutomaticSymbol(app ? app.id : null);
+  $<HTMLDetailsElement>('symbol-details').open = false; // the choices stay out of the way until asked for
   syncEditorGroups();
   $<HTMLDialogElement>('editor').showModal();
   f.name.focus();
@@ -1076,19 +1077,42 @@ function symbolChoice(value: string, label: string, content: Node): HTMLLabelEle
   return choice;
 }
 
-const automaticSlot = el('span', 'symbol-slot', 'Auto');
-const automaticChoice = symbolChoice('', 'Automatic: the app\'s own icon, if it has one', automaticSlot);
-$('symbol-grid').append(
-  automaticChoice,
-  ...Object.entries(SYMBOLS).map(([id, symbol]) => symbolChoice(id, symbol.label, outline(symbol.paths))),
-);
+// "Automatic" is on a line of its own, above the symbols, and shows the app icon the service would get, so that it can be
+// told from the symbols.
+const automaticSlot = el('span', 'symbol-slot');
+const automaticNote = el('span', 'symbol-note');
+const automaticChoice = symbolChoice('', 'Automatic: the app\'s own icon, if it has one', el('span', 'symbol-auto-line'));
+automaticChoice.classList.add('symbol-auto');
+automaticChoice.lastElementChild!.append(automaticSlot, el('span', 'symbol-auto-text', 'Automatic'), automaticNote);
+$('symbol-auto').append(automaticChoice);
+$('symbol-grid').append(...Object.entries(SYMBOLS).map(([id, symbol]) => symbolChoice(id, symbol.label, outline(symbol.paths))));
 
-// "Automatic" shows the app icon the service would get, so it can be told from the symbols; with none, it says "Auto".
+let automaticApp: AppStatus | undefined; // the service being edited, when it is one that exists already
+
 function showAutomaticSymbol(id: string | null): void {
-  const app = id === null ? undefined : state.apps.find((a) => a.id === id);
-  if (app && app.icon) automaticSlot.replaceChildren(appIcon(app));
-  else automaticSlot.textContent = 'Auto';
+  automaticApp = id === null ? undefined : state.apps.find((a) => a.id === id);
+  if (automaticApp && automaticApp.icon) {
+    automaticSlot.replaceChildren(appIcon(automaticApp));
+    automaticNote.textContent = 'the app\'s own icon';
+  } else {
+    automaticSlot.replaceChildren();
+    automaticNote.textContent = id === null ? 'the app\'s own icon, if it is one' : 'no app icon found, so none';
+  }
+  showCurrentSymbol();
 }
+
+// The closed picker says what is chosen.
+function showCurrentSymbol(): void {
+  const id = String(fields().symbol.value);
+  const symbol = SYMBOLS[id];
+  const shown: (Node | string)[] = [];
+  if (symbol) shown.push(outline(symbol.paths), symbol.label);
+  else if (automaticApp && automaticApp.icon) shown.push(appIcon(automaticApp), 'Automatic');
+  else shown.push('Automatic');
+  const current = $('symbol-current');
+  current.replaceChildren(...shown);
+}
+$('symbol-details').addEventListener('change', showCurrentSymbol);
 // What a service with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
 // first 3 letters of a name that is one word.
 function defaultNickname(name: string): string {
