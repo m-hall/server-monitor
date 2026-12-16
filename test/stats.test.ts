@@ -127,8 +127,8 @@ test('the machine can be read when its tools are missing', async () => {
   assert.ok(stats.cores > 0);
 });
 
-const app = (id: string, status: AppStatus['status'], affectsStatus = true): AppStatus => ({
-  id, name: id.toUpperCase(), description: '', affectsStatus, status, detail: `${id} is ${status}`, canStart: false, canQuit: false,
+const app = (id: string, status: AppStatus['status'], observeOnly = false): AppStatus => ({
+  id, name: id.toUpperCase(), description: '', observeOnly, status, detail: `${id} is ${status}`, canStart: false, canQuit: false,
   processes: [], lastStart: null, checkedAt: 0,
 });
 const disk = (id: string, zone: TrackedDisk['zone']): TrackedDisk => ({ id, name: id, zone, usedBytes: 1, sizeBytes: 10 });
@@ -147,16 +147,16 @@ test('the overall status is the worst of what counts, as the menu bar icon has i
 
 test('the status summary leaves out observe-only services', () => {
   const summary = summarizeStatus(
-    [app('web', 'online'), app('db', 'unresponsive'), app('web2', 'online'), app('toy', 'offline', false)],
+    [app('web', 'online'), app('db', 'unresponsive'), app('web2', 'online'), app('toy', 'offline', true)],
     [disk('ssd', 'cloudy'), disk('usb', 'stormy')],
   );
   assert.equal(summary.health, 'problem');
   assert.equal(summary.headline, '2 online · 1 unresponsive · 1 disk cloudy · 1 disk stormy');
   assert.deepEqual(summary.services.map((s) => s.id), ['web', 'db', 'web2']);
-  assert.equal(summary.dashboardOnly, 1);
+  assert.equal(summary.observeOnly, 1);
   assert.equal(summary.disksError, null);
 
-  const nothing = summarizeStatus([app('toy', 'offline', false)], [], 'The drives are still being read.');
+  const nothing = summarizeStatus([app('toy', 'offline', true)], [], 'The drives are still being read.');
   assert.equal(nothing.health, 'none');
   assert.equal(nothing.headline, 'Nothing counts toward the status');
   assert.equal(nothing.disksError, 'The drives are still being read.');

@@ -242,7 +242,7 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   };
   const stats = new SystemMonitor({ run: async () => null }); // reads this machine, minus the Mac-only tools
   const apps = [
-    { id: 'up', name: 'Up', check: { type: 'process', pattern: 'a-process-that-does-not-exist-up' }, affectsStatus: false },
+    { id: 'up', name: 'Up', check: { type: 'process', pattern: 'a-process-that-does-not-exist-up' }, observeOnly: true },
     { id: 'down', name: 'Down', check: { type: 'process', pattern: 'a-process-that-does-not-exist' } },
   ];
   const { get, send } = await boot(t, { apps, disks: new DiskTable({ reader }), stats });
@@ -258,7 +258,7 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   assert.equal(typeof system.processCount, 'number');
   // one service counts and is offline; the other is observe only; no drive is tracked yet
   assert.deepEqual(status.services.map((s: any) => [s.id, s.status]), [['down', 'offline']]);
-  assert.deepEqual([status.health, status.headline, status.dashboardOnly, status.disks], ['warning', '1 offline', 1, []]);
+  assert.deepEqual([status.health, status.headline, status.observeOnly, status.disks], ['warning', '1 offline', 1, []]);
 
   const key = (await get('/api/disks')).json.disks[0].key;
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true })).status, 200);

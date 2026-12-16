@@ -87,10 +87,10 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
     var start: String?
     var cwd: String?
     var startGraceSeconds: Int?
-    var affectsStatus: Bool?
+    var observeOnly: Bool?
 
     init(id: String, name: String, description: String? = nil, check: StoredCheck, process: Matcher? = nil, start: String? = nil,
-         cwd: String? = nil, startGraceSeconds: Int? = nil, affectsStatus: Bool? = nil) {
+         cwd: String? = nil, startGraceSeconds: Int? = nil, observeOnly: Bool? = nil) {
         self.id = id
         self.name = name
         self.description = description
@@ -99,11 +99,11 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
         self.start = start
         self.cwd = cwd
         self.startGraceSeconds = startGraceSeconds
-        self.affectsStatus = affectsStatus
+        self.observeOnly = observeOnly
     }
 
     private enum Keys: String, CodingKey {
-        case id, name, description, check, process, start, cwd, startGraceSeconds, affectsStatus
+        case id, name, description, check, process, start, cwd, startGraceSeconds, observeOnly
     }
 
     init(from decoder: Decoder) throws {
@@ -117,7 +117,7 @@ struct StoredApp: Codable, Equatable, Identifiable, Sendable {
         cwd = try c.decodeIfPresent(String.self, forKey: .cwd)
         // The server accepts any number from 0 to 3600 here, so a hand-edited config.json can hold a fraction.
         startGraceSeconds = try c.decodeIfPresent(Double.self, forKey: .startGraceSeconds).map { Int($0.rounded()) }
-        affectsStatus = try c.decodeIfPresent(Bool.self, forKey: .affectsStatus)
+        observeOnly = try c.decodeIfPresent(Bool.self, forKey: .observeOnly)
     }
 }
 
@@ -142,7 +142,7 @@ struct AppStatus: Codable, Equatable, Identifiable, Sendable {
     var id: String
     var name: String
     var description: String
-    var affectsStatus: Bool
+    var observeOnly: Bool
     var status: ServiceStatus
     var detail: String
     var canStart: Bool
@@ -364,7 +364,7 @@ struct StatusSummary: Codable, Equatable, Sendable {
     var headline: String
     var services: [StatusService]
     var disks: [TrackedDisk]
-    var dashboardOnly: Int       // services left out of the status
+    var observeOnly: Int       // services left out of the status
     var disksError: String?      // why the tracked drives are missing from `disks`, when they are
 }
 

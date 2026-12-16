@@ -129,7 +129,7 @@ test('control socket leaves out services that are observe only', async (t) => {
   const { socket } = await launch(t, {
     apps: [
       { id: 'shown', name: 'Shown', check: { type: 'port', port: await freePort() } },
-      { id: 'hidden', name: 'Hidden', affectsStatus: false, check: { type: 'port', port: await freePort() } },
+      { id: 'hidden', name: 'Hidden', observeOnly: true, check: { type: 'port', port: await freePort() } },
     ],
   });
   assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.apps.map((a: any) => a.id), ['shown']);

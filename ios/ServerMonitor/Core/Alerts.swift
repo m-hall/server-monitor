@@ -134,7 +134,7 @@ enum AlertEvaluator {
 
         if let services = snapshot.services {
             var statuses: [String: ServiceStatus] = [:]
-            for app in services where app.affectsStatus {
+            for app in services where !app.observeOnly {
                 let before = next.services[app.id]
                 // A status that can't be told isn't a change: remember what was known before.
                 let now = app.status == .unknown ? (before ?? .unknown) : app.status

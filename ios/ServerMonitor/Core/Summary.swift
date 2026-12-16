@@ -22,7 +22,7 @@ enum Summary {
     /// ones. (That is the rule the menu bar icon follows, so a service that is often down on purpose doesn't leave a
     /// server looking unwell.)
     static func counted(services: [AppStatus], disks: [DiskDriveStatus]) -> (services: [AppStatus], disks: [DiskDriveStatus]) {
-        (services.filter(\.affectsStatus), disks.filter(\.tracked))
+        (services.filter { !$0.observeOnly }, disks.filter(\.tracked))
     }
 
     /// The worst of the counted services and drives: a stormy drive is a problem like an unresponsive service, and a

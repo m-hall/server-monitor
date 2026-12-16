@@ -291,8 +291,8 @@ private struct CountedList: View {
                 if let error = status.disksError {
                     note("Tracked drives are left out for now: \(error)", color: .offline)
                 }
-                if status.dashboardOnly > 0 {
-                    note("\(status.dashboardOnly) service\(status.dashboardOnly == 1 ? " is" : "s are") set to observe only, and not counted.")
+                if status.observeOnly > 0 {
+                    note("\(status.observeOnly) service\(status.observeOnly == 1 ? " is" : "s are") set to observe only, and not counted.")
                 }
             }
         }

@@ -467,8 +467,8 @@ function renderCounted(status: StatusSummary): void {
     rows.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
   }
   if (status.disksError) rows.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
-  if (status.dashboardOnly > 0) {
-    rows.push(el('div', 'sub', `${status.dashboardOnly} service${status.dashboardOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
+  if (status.observeOnly > 0) {
+    rows.push(el('div', 'sub', `${status.observeOnly} service${status.observeOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
   }
   box.replaceChildren(...rows);
 }
@@ -496,7 +496,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   const li = el('li', `card app ${app.status}`);
   const head = el('div', 'app-head');
   const name = el('div', 'name', app.name);
-  if (!app.affectsStatus) {
+  if (app.observeOnly) {
     const badge = el('span', 'badge', 'observe only');
     badge.title = 'Checked only while this page is open; not counted in the menu bar status';
     name.append(' ', badge);
@@ -902,7 +902,7 @@ interface EditorFields {
   start: HTMLTextAreaElement;
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
-  affectsStatus: HTMLInputElement;
+  observeOnly: HTMLInputElement;
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -946,7 +946,7 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.start.value = src.start || '';
   f.cwd.value = src.cwd || '';
   f.startGraceSeconds.value = String(src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds);
-  f.affectsStatus.checked = src.affectsStatus !== false;
+  f.observeOnly.checked = Boolean(src.observeOnly);
   syncEditorGroups();
   $<HTMLDialogElement>('editor').showModal();
   f.name.focus();
@@ -979,7 +979,7 @@ function appFromForm(): StoredApp {
     start: f.start.value.trim() || undefined,
     cwd: f.cwd.value.trim() || undefined,
     startGraceSeconds: Number(f.startGraceSeconds.value),
-    affectsStatus: f.affectsStatus.checked,
+    observeOnly: f.observeOnly.checked,
   };
   if (type !== 'process') app.process = matcherFrom(f, 'proc');
   return app;

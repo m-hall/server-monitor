@@ -55,10 +55,10 @@ class AppManager {
     this.cache.clear();
   }
 
-  // Every app's status, or with `{ affectingStatus: true }` only the apps ticked "affects status". The menu bar app
+  // Every app's status, or with `{ countedOnly: true }` only the apps that aren't observe only. The menu bar app
   // polls in the background and asks for just those, so the others are checked only when the dashboard asks.
-  async status({ affectingStatus = false } = {}): Promise<AppStatus[]> {
-    const apps = this.store.apps.filter((app) => !affectingStatus || app.affectsStatus);
+  async status({ countedOnly = false } = {}): Promise<AppStatus[]> {
+    const apps = this.store.apps.filter((app) => !countedOnly || !app.observeOnly);
     return Promise.all(apps.map((app) => this.cachedStatusOf(app)));
   }
 
@@ -96,7 +96,7 @@ class AppManager {
     // A process check can't be evaluated without the process list; say so rather than claiming "offline".
     if (procError && app.check.type === 'process') {
       return {
-        id: app.id, name: app.name, description: app.description, affectsStatus: app.affectsStatus, status: 'unknown', detail: procError,
+        id: app.id, name: app.name, description: app.description, observeOnly: app.observeOnly, status: 'unknown', detail: procError,
         canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
       };
     }
@@ -124,7 +124,7 @@ class AppManager {
       id: app.id,
       name: app.name,
       description: app.description,
-      affectsStatus: app.affectsStatus,
+      observeOnly: app.observeOnly,
       status,
       detail,
       canStart: Boolean(app.start),

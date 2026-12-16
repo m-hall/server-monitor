@@ -37,13 +37,13 @@ export function headline(services: Pick<AppStatus, 'status'>[], disks: Pick<Trac
 
 // Everything the Dashboard tab says about the status, from every service (counted or not) and the tracked drives.
 export function summarizeStatus(apps: AppStatus[], disks: TrackedDisk[], disksError: string | null = null): StatusSummary {
-  const counted = apps.filter((a) => a.affectsStatus);
+  const counted = apps.filter((a) => !a.observeOnly);
   return {
     health: overallHealth(counted, disks),
     headline: headline(counted, disks),
     services: counted.map(({ id, name, status, detail }) => ({ id, name, status, detail })),
     disks,
-    dashboardOnly: apps.length - counted.length,
+    observeOnly: apps.length - counted.length,
     disksError,
   };
 }

@@ -53,7 +53,7 @@ function createControlServer({ manager, disks, settings, store, tls, needsSetup 
       const url = new URL(req.url!, 'http://localhost');
       if (req.method === 'GET' && url.pathname === '/status') {
         const [apps, tracked] = await Promise.all([
-          manager.status({ affectingStatus: true }), // the rest are observe only
+          manager.status({ countedOnly: true }), // the rest are observe only
           trackedDisks(store, disks),
         ]);
         return send(res, 200, {

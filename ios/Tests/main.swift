@@ -15,7 +15,7 @@ func encoded<T: Encodable>(_ value: T) -> String {
 }
 
 func service(_ status: ServiceStatus, counts: Bool = true) -> AppStatus {
-    AppStatus(id: status.rawValue, name: status.rawValue, description: "", affectsStatus: counts, status: status, detail: "", canStart: true,
+    AppStatus(id: status.rawValue, name: status.rawValue, description: "", observeOnly: !counts, status: status, detail: "", canStart: true,
               canQuit: true, processes: [], lastStart: nil, checkedAt: 0)
 }
 func drive(_ zone: SpaceZone?, tracked: Bool = true) -> DiskDriveStatus {
@@ -28,22 +28,22 @@ func drive(_ zone: SpaceZone?, tracked: Bool = true) -> DiskDriveStatus {
 
 let appJSON = #"""
 {"id":"web","name":"Web","check":{"type":"http","url":"http://127.0.0.1:3000/health","expectStatus":200,"insecure":true},
- "process":{"name":"node"},"start":"npm start","cwd":"/srv/web","startGraceSeconds":45,"affectsStatus":false}
+ "process":{"name":"node"},"start":"npm start","cwd":"/srv/web","startGraceSeconds":45,"observeOnly":true}
 """#
 let app = decode(StoredApp.self, appJSON)
 check(app?.check.type == .http && app?.check.expectStatus == 200 && app?.check.insecure == true, "decodes a stored service's check")
-check(app?.process?.name == "node" && app?.startGraceSeconds == 45 && app?.affectsStatus == false, "decodes the rest of a stored service")
+check(app?.process?.name == "node" && app?.startGraceSeconds == 45 && app?.observeOnly == true, "decodes the rest of a stored service")
 check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"},"startGraceSeconds":2.5}"#)?.startGraceSeconds == 3,
       "a fractional grace period from a hand-edited config.json still loads")
-check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"}}"#)?.affectsStatus == nil, "optional fields may be missing")
+check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","name":"x"}}"#)?.observeOnly == nil, "optional fields may be missing")
 let minimal = StoredApp(id: "a", name: "A", check: StoredCheck(type: .port, port: 80))
 check(encoded(minimal) == #"{"check":{"port":80,"type":"port"},"id":"a","name":"A"}"#, "a service is sent without the fields it doesn't have")
 
 let statusJSON = #"""
-{"apps":[{"id":"a","name":"A","description":"","affectsStatus":true,"status":"online","detail":"1 process","canStart":false,"canQuit":true,
+{"apps":[{"id":"a","name":"A","description":"","observeOnly":false,"status":"online","detail":"1 process","canStart":false,"canQuit":true,
  "processes":[{"pid":9,"name":"node","stat":"S","flags":[],"cpu":1.5,"rssKb":2048,"etime":"01:02","started":"Mon Dec 14 10:00:00 2026"}],
  "lastStart":{"at":1,"failed":true,"message":"exit 1"},"checkedAt":1765000000000},
- {"id":"b","name":"B","description":"","affectsStatus":true,"status":"from-the-future","detail":"","canStart":true,"canQuit":false,"processes":[],"lastStart":null,"checkedAt":1}],
+ {"id":"b","name":"B","description":"","observeOnly":false,"status":"from-the-future","detail":"","canStart":true,"canQuit":false,"processes":[],"lastStart":null,"checkedAt":1}],
  "pollSeconds":5}
 """#
 let statuses = decode(AppsResponse.self, statusJSON)
@@ -131,13 +131,13 @@ let dashboardJSON = #"""
  "network":{"inBytesPerSecond":1243.3,"outBytesPerSecond":817,"inTotalBytes":162818574889,"outTotalBytes":12188047221},"sampledAt":1765000000000},
  "status":{"health":"problem","headline":"1 online · 1 disk stormy","services":[{"id":"web","name":"Web","status":"online","detail":"1 process"}],
   "disks":[{"id":"Stick · 1000","name":"Stick","zone":"stormy","usedBytes":950,"sizeBytes":1000},{"id":"x","name":"X","zone":null,"usedBytes":null,"sizeBytes":5}],
-  "dashboardOnly":2,"disksError":null},
+  "observeOnly":2,"disksError":null},
  "pollSeconds":5,"update":null}
 """#
 let dash = decode(Dashboard.self, dashboardJSON)
 check(dash?.system.cores == 10 && dash?.system.memory.totalBytes == 68_719_476_736 && dash?.system.memory.swapUsedBytes == nil, "decodes the machine's numbers, and the ones it couldn't read")
 check(dash?.system.processCount == nil && dash?.system.network?.inTotalBytes == 162_818_574_889 && dash?.system.loadAverage.count == 3, "decodes the network, load and a missing process count")
-check(dash?.status.health == .problem && dash?.status.services.first?.status == .online && dash?.status.dashboardOnly == 2, "decodes what counts toward the status")
+check(dash?.status.health == .problem && dash?.status.services.first?.status == .online && dash?.status.observeOnly == 2, "decodes what counts toward the status")
 check(dash?.status.disks.map(\.zone) == [.stormy, nil] && dash?.status.disksError == nil && dash?.pollSeconds == 5, "decodes the tracked drives, one whose use isn't known")
 check(decode(Dashboard.self, dashboardJSON.replacingOccurrences(of: "\"problem\"", with: "\"from-the-future\""))?.status.health == .unknown, "a health from a newer server shows as unknown")
 check(decode(Dashboard.self, dashboardJSON.replacingOccurrences(of: #""network":{"inBytesPerSecond":1243.3,"outBytesPerSecond":817,"inTotalBytes":162818574889,"outTotalBytes":12188047221}"#, with: #""network":null"#))?.system.network == nil,
@@ -175,7 +175,7 @@ check(Summary.health(services: [service(.online), service(.online)], disks: []) 
 check(Summary.health(services: [service(.online), service(.offline)], disks: []) == .warning, "one offline: warning")
 check(Summary.health(services: [service(.offline), service(.unresponsive)], disks: []) == .problem, "unresponsive beats offline")
 check(Summary.health(services: [service(.online), service(.unknown)], disks: []) == .unknown, "unknown alone: unknown")
-check(Summary.health(services: [service(.offline, counts: false)], disks: []) == .none, "a observe-only service doesn't count")
+check(Summary.health(services: [service(.offline, counts: false)], disks: []) == .none, "an observe-only service doesn't count")
 check(Summary.health(services: [service(.online)], disks: [drive(.stormy)]) == .problem, "a stormy tracked drive is a problem")
 check(Summary.health(services: [service(.online)], disks: [drive(.cloudy)]) == .warning, "a cloudy tracked drive is a warning")
 check(Summary.health(services: [service(.online)], disks: [drive(.stormy, tracked: false)]) == .ok, "an untracked drive doesn't count")
@@ -312,8 +312,8 @@ check(judge(look([svc("web", .starting)]), after: baseline.memory).events.isEmpt
 check(judge(look([svc("web", .unknown)]), after: baseline.memory).events.isEmpty
       && judge(look([svc("web", .offline)]), after: judge(look([svc("web", .unknown)]), after: baseline.memory).memory).events.count == 1,
       "alerts: a status that can't be told keeps what was known")
-let dashboardOnly = judge(look([svc("jobs", .online, counts: false)]), after: nil)
-check(judge(look([svc("jobs", .offline, counts: false)]), after: dashboardOnly.memory).events.isEmpty, "alerts: a service set to observe only is left out")
+let observeOnlyBefore = judge(look([svc("jobs", .online, counts: false)]), after: nil)
+check(judge(look([svc("jobs", .offline, counts: false)]), after: observeOnlyBefore.memory).events.isEmpty, "alerts: a service set to observe only is left out")
 check(judge(look([svc("new", .offline)]), after: baseline.memory).events.isEmpty, "alerts: a service seen for the first time sets its baseline")
 var noServiceAlerts = AlertSettings(); noServiceAlerts.serviceDown = false
 let silenced = judge(look([svc("web", .offline)]), after: baseline.memory, noServiceAlerts)
@@ -403,7 +403,7 @@ check(lazyApps?.apps.isEmpty == false, "server: a request signs in by itself whe
 let apps = try? await client.apps()
 check(apps?.pollSeconds == 5 && apps?.apps.map(\.id) == ["always-on", "idle-port", "observe-only"], "server: lists the services, and says how often to ask again")
 check(apps?.apps.first?.status == .online && apps?.apps[1].status == .offline && apps?.apps[1].canStart == true, "server: statuses, and what can be started")
-check(apps?.apps[2].affectsStatus == false, "server: a service can be observe only")
+check(apps?.apps[2].observeOnly == true, "server: a service can be observe only")
 let config = try? await client.config()
 check(config?.apps.count == 3 && config?.polling == .standard && config?.canEdit == true, "server: the stored services and poll rates")
 let myProcesses = (try? await client.processes(all: false)) ?? []
@@ -418,7 +418,7 @@ check(!disks.isEmpty && disks.allSatisfy { !$0.key.isEmpty }, "server: lists the
 let dashboardNow = try? await client.dashboard()
 check(dashboardNow?.system.cores ?? 0 > 0 && dashboardNow?.system.memory.totalBytes ?? 0 > 0 && dashboardNow?.system.cpu.usedPercent ?? -1 >= 0, "server: says how the machine is doing")
 check(dashboardNow?.pollSeconds == 5 && dashboardNow?.update?.currentVersion == "1.0.0", "server: the dashboard says how often to ask again, and what version it is")
-check(dashboardNow?.status.services.map(\.id) == ["always-on", "idle-port"] && dashboardNow?.status.dashboardOnly == 1, "server: only the services that count are in the status")
+check(dashboardNow?.status.services.map(\.id) == ["always-on", "idle-port"] && dashboardNow?.status.observeOnly == 1, "server: only the services that count are in the status")
 check(dashboardNow?.status.health == .warning && dashboardNow?.status.headline == "1 online · 1 offline", "server: the status is the worst of what counts")
 
 // updates
@@ -439,7 +439,7 @@ if case .http(let status, _)? = await failure({ try await client.installUpdate(v
 
 // changing services
 let sleeper = StoredApp(id: "sleeper", name: "Sleeper", description: "From the tests", check: StoredCheck(type: .port, port: 1), process: Matcher(pattern: "sleep 4242"),
-                        start: "sleep 4242", startGraceSeconds: 0, affectsStatus: true)
+                        start: "sleep 4242", startGraceSeconds: 0, observeOnly: false)
 let saved = try? await client.save(sleeper)
 check(saved?.id == "sleeper" && saved?.process == Matcher(pattern: "sleep 4242"), "server: saves a new service")
 var bad = sleeper

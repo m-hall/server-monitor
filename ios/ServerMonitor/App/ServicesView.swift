@@ -99,7 +99,7 @@ struct ServiceRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(app.name).font(.headline)
-                        if !app.affectsStatus { Badge("observe only") }
+                        if app.observeOnly { Badge("observe only") }
                     }
                     if !app.description.isEmpty { Text(app.description).font(.subheadline).foregroundStyle(.secondary) }
                     Text(app.detail).font(.subheadline).foregroundStyle(.secondary)
@@ -254,11 +254,11 @@ struct ServiceEditorView: View {
                 }
 
                 Section {
-                    Toggle("Counts toward the status", isOn: $draft.affectsStatus)
+                    Toggle("Observe only", isOn: $draft.observeOnly)
                 } header: {
                     Text("Status")
                 } footer: {
-                    Text("On: checked in the background, listed in the Mac's menu bar menu, and part of the colour of its icon and of this server's dot in the list. Off: checked only while a dashboard is open, and left out of those.")
+                    Text("Off: checked in the background, listed in the Mac's menu bar menu, and part of the colour of its icon and of this server's dot in the list. On: checked only while a dashboard is open, and left out of those.")
                 }
 
                 if let error { Section { FormError(message: error) } }

@@ -21,7 +21,7 @@ export interface App {
   start: string | null;
   cwd: string | null;
   startGraceSeconds: number;
-  affectsStatus: boolean;
+  observeOnly: boolean;
 }
 
 export interface ServerSettings {
@@ -118,6 +118,8 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   const grace = app.startGraceSeconds === undefined ? DEFAULT_GRACE_SECONDS : app.startGraceSeconds;
   if (!Number.isFinite(grace) || grace < 0 || grace > 3600) fail(`${where}.startGraceSeconds must be 0-3600`);
 
+  if (app.observeOnly !== undefined && typeof app.observeOnly !== 'boolean') fail(`${where}.observeOnly must be true or false`);
+  // Older config files say `affectsStatus: false` for what is now `observeOnly: true`.
   if (app.affectsStatus !== undefined && typeof app.affectsStatus !== 'boolean') fail(`${where}.affectsStatus must be true or false`);
 
   const check = validateCheck(app.check, where);
@@ -131,9 +133,9 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
     start: str(app.start) || null,
     cwd: str(app.cwd) || null,
     startGraceSeconds: grace,
-    // true: checked in the background and counted in the menu bar icon. false: checked only when the dashboard
+    // false: checked in the background and counted in the menu bar icon. true: checked only when the dashboard
     // asks (that is, while it's open), and left out of the menu bar.
-    affectsStatus: app.affectsStatus !== false,
+    observeOnly: app.observeOnly === undefined ? app.affectsStatus === false : app.observeOnly,
   };
 }
 
@@ -149,7 +151,7 @@ function serializeApp(app: App): StoredApp {
   if (app.start) out.start = app.start;
   if (app.cwd) out.cwd = app.cwd;
   if (app.startGraceSeconds !== DEFAULT_GRACE_SECONDS) out.startGraceSeconds = app.startGraceSeconds;
-  if (!app.affectsStatus) out.affectsStatus = false;
+  if (app.observeOnly) out.observeOnly = true;
   return out as StoredApp;
 }
 

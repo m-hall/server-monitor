@@ -46,7 +46,7 @@ struct ServiceDraft: Equatable {
     var start = ""
     var cwd = ""
     var startGraceSeconds = String(defaultGraceSeconds)
-    var affectsStatus = true
+    var observeOnly = false
     /// An existing service keeps its id: it is the key it's stored under.
     var isNew = true
     /// Until the id has been typed by hand, it follows the name.
@@ -73,7 +73,7 @@ struct ServiceDraft: Equatable {
         start = app.start ?? ""
         cwd = app.cwd ?? ""
         startGraceSeconds = String(app.startGraceSeconds ?? Self.defaultGraceSeconds)
-        affectsStatus = app.affectsStatus ?? true
+        observeOnly = app.observeOnly ?? false
     }
 
     /// Keeps the id in step with the name, for a new service whose id hasn't been typed by hand.
@@ -150,7 +150,7 @@ struct ServiceDraft: Equatable {
             start: clean(start),
             cwd: clean(cwd),
             startGraceSeconds: grace,
-            affectsStatus: affectsStatus
+            observeOnly: observeOnly
         )
     }
 }
