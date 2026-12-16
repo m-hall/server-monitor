@@ -86,6 +86,18 @@ enum Format {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    /// What a service with no nickname is called: the first letter of each word of its name, in capitals ("Plex Media
+    /// Server" is "PMS"), or the first 3 letters of a name that is one word ("PostgreSQL" is "Pos"). A word is a run of
+    /// letters and digits. The server and the dashboard work it out the same way (src/nickname.ts).
+    static func defaultNickname(_ name: String) -> String {
+        let words = name.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+        switch words.count {
+        case 0: return String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(3))
+        case 1: return String(words[0].prefix(3))
+        default: return words.compactMap(\.first).map { String($0) }.joined().uppercased()
+        }
+    }
+
     /// A service id made from its name: lowercase letters and digits with single dashes, at most 40 characters.
     static func slug(_ name: String) -> String {
         var out = ""

@@ -99,6 +99,9 @@
       <p id="editor-hint" class="hint" hidden></p>
 
       <label>Name <input name="name" required maxlength="80"></label>
+      <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
+      <p class="hint">Shown at the bottom of the service's card and in place of its name on the Dashboard tab. Left blank, it is
+        the first letter of each word of the name (or the first 3 letters, if the name is one word).</p>
       <label>ID <input name="id" required maxlength="64" pattern="[a-z0-9][a-z0-9_\-]*" title="lowercase letters, digits, - and _"></label>
       <label>Description <input name="description" maxlength="200"></label>
 

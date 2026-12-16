@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { DiskLimits, KillScope, Matcher, Polling, SpaceLevel, StoredApp } from './api.ts';
 import { orderProblem } from './limits.ts';
 import { tidyName } from './cert.ts';
+import { MAX_NICKNAME_LENGTH } from './nickname.ts';
 
 // Untrusted JSON (the config file, or a request body): every field is checked before it is used.
 type Raw = Record<string, any>;
@@ -15,6 +16,7 @@ export type Check =
 export interface App {
   id: string;
   name: string;
+  nickname: string | null; // null: not set, so it's worked out from the name (see nicknameOf)
   description: string;
   check: Check;
   process: Matcher | null;
@@ -112,6 +114,8 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   if (seen.has(app.id)) fail(`${where}.id "${app.id}" is duplicated`);
   seen.add(app.id);
   if (!str(app.name)) fail(`${where}.name is required`);
+  if (app.nickname !== undefined && app.nickname !== null && typeof app.nickname !== 'string') fail(`${where}.nickname must be text`);
+  if (str(app.nickname).length > MAX_NICKNAME_LENGTH) fail(`${where}.nickname must be at most ${MAX_NICKNAME_LENGTH} characters`);
   if (app.start !== undefined && app.start !== null && typeof app.start !== 'string') {
     fail(`${where}.start must be a shell command`);
   }
@@ -126,6 +130,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
   return {
     id: app.id,
     name: str(app.name),
+    nickname: str(app.nickname) || null,
     description: str(app.description),
     check,
     // Only needed for port/http checks; a process check already identifies the process.
@@ -142,6 +147,7 @@ function validateApp(app: Raw, where: string, seen: Set<string>): App {
 // Normalized app -> the compact JSON that is written to config.json.
 function serializeApp(app: App): StoredApp {
   const out: Partial<StoredApp> = { id: app.id, name: app.name };
+  if (app.nickname) out.nickname = app.nickname;
   if (app.description) out.description = app.description;
   const check: StoredApp['check'] = { ...app.check };
   if (check.expectStatus === undefined) delete check.expectStatus;

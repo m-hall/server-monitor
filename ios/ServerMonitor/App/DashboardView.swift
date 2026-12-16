@@ -280,7 +280,7 @@ private struct CountedList: View {
         Card {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(status.services) { service in
-                    row(dot: service.status.color, pulsing: service.status == .starting, title: service.name, detail: service.detail, state: service.status.rawValue)
+                    row(dot: service.status.color, pulsing: service.status == .starting, title: service.label, detail: service.detail, state: service.status.rawValue)
                 }
                 ForEach(status.disks) { disk in
                     row(dot: disk.zone?.color ?? .secondary, pulsing: false, title: "\(disk.name) (drive)", detail: space(of: disk), state: disk.zone?.rawValue ?? "unknown")

@@ -90,7 +90,6 @@ struct ServiceRow: View {
     private var busy: Bool { model.busy.contains(app.id) }
     private var canStart: Bool { app.status == .offline && app.canStart }
     private var canQuitUnresponsive: Bool { app.status == .unresponsive && app.canQuit && model.canQuitServices }
-    private var showsActions: Bool { canStart || canQuitUnresponsive || busy }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -120,22 +119,25 @@ struct ServiceRow: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityHint(expanded ? "Hides the details" : "Shows the details")
 
-            if showsActions {
-                HStack(spacing: 10) {
-                    if canStart {
-                        Button("Start") { Task { await model.start(app) } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(busy)
-                    }
-                    if canQuitUnresponsive {
-                        Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
-                        Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
-                    }
-                    if busy { ProgressView() }
-                    Spacer()
+            // The nickname sits at the bottom left, opposite the buttons.
+            HStack(spacing: 10) {
+                Text(app.label)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Nickname \(app.label)")
+                Spacer()
+                if canStart {
+                    Button("Start") { Task { await model.start(app) } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(busy)
                 }
-                .controlSize(.small)
+                if canQuitUnresponsive {
+                    Button("Quit") { quit(false) }.buttonStyle(.bordered).disabled(busy)
+                    Button("Force Quit") { quit(true) }.buttonStyle(.borderedProminent).tint(.offline).disabled(busy)
+                }
+                if busy { ProgressView() }
             }
+            .controlSize(.small)
 
             if expanded { details }
         }
@@ -193,6 +195,8 @@ struct ServiceEditorView: View {
                 Section {
                     TextField("Name", text: $draft.name)
                         .onChange(of: draft.name) { draft.nameChanged(taken: model.takenIDs) }
+                    TextField("Nickname", text: $draft.nickname, prompt: Text(draft.defaultNickname.isEmpty ? "Nickname (optional)" : draft.defaultNickname))
+                        .literalInput()
                     LabeledContent("ID") {
                         TextField("id", text: Binding(get: { draft.id }, set: { draft.id = $0; draft.idEdited = true }))
                             .literalInput()
@@ -202,7 +206,10 @@ struct ServiceEditorView: View {
                     }
                     TextField("Description (optional)", text: $draft.description)
                 } footer: {
-                    if draft.isNew { Text("The ID is how the server files the service: lowercase letters, digits, - and _. It can't be changed later.") }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("The nickname is shown on the service's card and on the Dashboard tab. Left blank, it is the first letter of each word of the name (or the first 3 letters, if the name is one word).")
+                        if draft.isNew { Text("The ID is how the server files the service: lowercase letters, digits, - and _. It can't be changed later.") }
+                    }
                 }
 
                 Section {

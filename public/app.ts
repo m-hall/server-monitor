@@ -447,7 +447,9 @@ function renderCounted(status: StatusSummary): void {
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     const text = el('div', 'counted-text');
-    text.append(el('div', 'name', s.name), el('div', 'sub', s.detail));
+    const name = el('div', 'name', s.nickname);
+    name.title = s.name; // the nickname stands in for the name here
+    text.append(name, el('div', 'sub', s.detail));
     row.append(el('span', 'dot'), text, el('div', 'state', s.status));
     rows.push(row);
   }
@@ -509,6 +511,9 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   if (app.lastStart && app.lastStart.failed) info.append(el('div', 'sub failed', app.lastStart.message));
 
   const actions = el('div', 'actions-row');
+  const nickname = el('span', 'nickname', app.nickname);
+  nickname.title = 'Nickname';
+  actions.append(nickname);
   const quitAllowed = state.features.killScope !== 'off';
   if (app.status === 'offline' && app.canStart) actions.append(iconButton('start', 'Start', 'primary', () => startApp(app)));
   if (app.status !== 'offline' && app.canQuit && quitAllowed) {
@@ -518,8 +523,7 @@ function serviceCard(app: AppStatus): HTMLLIElement {
   actions.append(iconButton('details', 'Details', '', () => openDetails(app)));
   if (state.features.canEdit) actions.append(iconButton('edit', 'Edit', '', () => openEditor(state.rawApps.get(app.id))));
 
-  li.append(head, info);
-  if (actions.childElementCount) li.append(actions);
+  li.append(head, info, actions);
   return li;
 }
 
@@ -903,6 +907,7 @@ interface EditorFields {
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
   observeOnly: HTMLInputElement;
+  nickname: HTMLInputElement;
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -932,6 +937,8 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   $('editor-delete').hidden = isNew;
 
   f.name.value = src.name || '';
+  f.nickname.value = src.nickname || '';
+  showDefaultNickname();
   f.id.value = src.id || '';
   f.id.readOnly = !isNew;
   f.description.value = src.description || '';
@@ -974,6 +981,7 @@ function appFromForm(): StoredApp {
   const app: StoredApp = {
     id: f.id.value.trim(),
     name: f.name.value.trim(),
+    nickname: f.nickname.value.trim() || undefined,
     description: f.description.value.trim() || undefined,
     check,
     start: f.start.value.trim() || undefined,
@@ -986,9 +994,25 @@ function appFromForm(): StoredApp {
 }
 
 fields().checkType.addEventListener('change', syncEditorGroups);
+// What a service with no nickname is called, as src/nickname.ts works it out: the first letter of each word, or the
+// first 3 letters of a name that is one word.
+function defaultNickname(name: string): string {
+  const words = name.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.length === 0) return Array.from(name.trim()).slice(0, 3).join('');
+  if (words.length === 1) return Array.from(words[0]).slice(0, 3).join('');
+  return words.map((word) => Array.from(word)[0]).join('').toUpperCase();
+}
+
+// The nickname box says what it will be when left blank.
+function showDefaultNickname(): void {
+  const { name, nickname } = fields();
+  nickname.placeholder = defaultNickname(name.value);
+}
+
 fields().name.addEventListener('input', () => {
   const { id, name } = fields();
   if (state.editingId === null && !id.dataset.touched) id.value = uniqueId(slugify(name.value));
+  showDefaultNickname();
 });
 fields().id.addEventListener('input', () => { fields().id.dataset.touched = '1'; });
 $('editor-cancel').addEventListener('click', () => $<HTMLDialogElement>('editor').close());
