@@ -77,7 +77,7 @@ struct LimitsView: View {
     }
 }
 
-/// How often the dashboard and the Mac's menu bar ask for fresh statuses.
+/// How often services and drives are checked.
 struct PollingView: View {
     let model: ServerModel
     @Environment(\.dismiss) private var dismiss
@@ -93,20 +93,10 @@ struct PollingView: View {
     var body: some View {
         NavigationStack {
             Form {
-                CollapsibleSection("Services in app refresh rate", expanded: true) {
-                    rate("Services in app", $draft.servicesInApp)
-                } footer: {
-                    Text("How often services are checked while a dashboard or this app is open (up to an hour). Services that don't count toward the status are only checked at this rate, and only then.")
-                }
-                CollapsibleSection("Services idle refresh rate", expanded: true) {
-                    rate("Services idle", $draft.servicesIdle)
-                } footer: {
-                    Text("How often the Mac's menu bar app checks the services that count toward its status (up to an hour). It does this the whole time the app is running, so a lower number means more background work.")
-                }
-                CollapsibleSection("Disks refresh rate", expanded: true) {
-                    rate("Disks", $draft.disks)
-                } footer: {
-                    Text("How long the list of drives is remembered before it is read in full again (up to a day). The refresh buttons on the Disks tab read it any time.")
+                CollapsibleSection("Refresh Rates", expanded: true) {
+                    rate("Services in app refresh rate", $draft.servicesInApp)
+                    rate("Services idle refresh rate", $draft.servicesIdle)
+                    rate("Disks refresh rate", $draft.disks)
                 }
                 if let error { Section { FormError(message: error) } }
             }
@@ -123,12 +113,15 @@ struct PollingView: View {
     }
 
     private func rate(_ title: String, _ rate: Binding<RateDraft>) -> some View {
-        HStack {
-            TextField(title, text: rate.value).keyboardType(.numberPad)
-            Picker("Unit", selection: rate.unit) {
-                ForEach(RateDraft.Unit.allCases, id: \.self) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.footnote).foregroundStyle(.secondary)
+            HStack {
+                TextField(title, text: rate.value).keyboardType(.numberPad)
+                Picker("Unit", selection: rate.unit) {
+                    ForEach(RateDraft.Unit.allCases, id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
             }
-            .labelsHidden()
         }
     }
 

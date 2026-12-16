@@ -188,7 +188,7 @@
     <form id="settings-form" method="dialog" autocomplete="off">
       <h2>Settings</h2>
       <details class="section" open>
-        <summary>How often to check</summary>
+        <summary>Refresh Rates</summary>
         <div class="group">
           <span class="sub">Services in app refresh rate</span>
           <div class="level">
@@ -198,8 +198,6 @@
             </select>
           </div>
         </div>
-        <p class="hint">How often services are checked while a dashboard or the iPhone app is open (up to an hour).
-          Services that don't count toward the menu bar are only checked at this rate, and only while one is open.</p>
         <div class="group">
           <span class="sub">Services idle refresh rate</span>
           <div class="level">
@@ -209,8 +207,6 @@
             </select>
           </div>
         </div>
-        <p class="hint">How often the menu bar app checks the services that count toward its status. It does this the
-          whole time the app is running (up to an hour), so a lower number means more background work.</p>
         <div class="group">
           <span class="sub">Disks refresh rate</span>
           <div class="level">
@@ -220,7 +216,6 @@
             </select>
           </div>
         </div>
-        <p class="hint">How long the list of drives is remembered before it is read in full again (up to a day). Reading it takes a few <code>diskutil</code> calls, and the refresh buttons on the Disks tab read it any time.</p>
       </details>
       <details class="section" open>
         <summary>This browser</summary>
