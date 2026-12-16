@@ -755,7 +755,8 @@ function renderDisks(): void {
 function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const card = el('div', `card disk zone-${drive.zone ?? 'unknown'}`);
   const head = el('div', 'disk-head');
-  const title = el('div', 'name', drive.name);
+  // A drive with a nickname of its own is shown by it, and its real name goes small in the card's bottom right corner.
+  const title = el('div', 'name', drive.customNickname ? drive.nickname : drive.name);
   const kind = [drive.internal ? 'internal' : 'external', drive.solidState === null ? '' : drive.solidState ? 'SSD' : 'hard drive', drive.protocol];
   for (const label of kind.filter(Boolean)) title.append(' ', el('span', 'badge', label));
   if (drive.raid) {
@@ -771,17 +772,29 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
     title.append(' ', badge);
   }
   const refresh = iconButton('refresh', 'Refresh: read this disk again (the list is otherwise remembered for an hour)', '', () => refreshDisk(drive, refresh));
-  const nickname = el('span', 'nickname', drive.nickname);
-  nickname.title = 'Nickname';
-  head.append(diskIcon(drive.symbol ?? drive.autoSymbol), nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  head.append(diskIcon(drive.symbol ?? drive.autoSymbol));
+  if (!drive.customNickname) {
+    const nickname = el('span', 'nickname', drive.nickname);
+    nickname.title = 'Nickname (worked out from its name)';
+    head.append(nickname);
+  }
+  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
+  // The line at the card's foot: a note about the volumes on the left, and a nicknamed drive's own name on the right.
+  const foot = (note: string): void => {
+    if (!note && !drive.customNickname) return;
+    const line = el('div', 'disk-foot');
+    line.append(el('div', 'sub', note));
+    if (drive.customNickname) line.append(el('div', 'sub original', drive.name));
+    card.append(line);
+  };
 
   const volumes = drive.volumes.filter((v) => showSystem || !v.system);
   const hidden = drive.volumes.length - volumes.length;
   if (volumes.length === 0) {
-    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'));
+    foot(hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.');
     return card;
   }
   const table = el('table');
@@ -795,7 +808,7 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const wrap = el('div', 'table-wrap');
   wrap.append(table);
   card.append(wrap);
-  if (hidden) card.append(el('div', 'sub', `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.`));
+  foot(hidden ? `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.` : '');
   return card;
 }
 
