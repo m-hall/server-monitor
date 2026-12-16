@@ -400,6 +400,22 @@ struct ProcessesResponse: Decodable, Equatable, Sendable {
 
 struct DisksResponse: Decodable, Equatable, Sendable {
     var disks: [DiskDriveStatus]
+    var refreshedAt: Double?     // when the server last read the whole list, in milliseconds since 1970; missing from an older server
+    var refreshEveryMs: Double?  // how often the server reads it again (when asked, once that long has passed)
+
+    /// The refresh schedule, when the server said it.
+    var refresh: DisksRefresh? {
+        guard let refreshedAt, let refreshEveryMs else { return nil }
+        return DisksRefresh(at: Date(timeIntervalSince1970: refreshedAt / 1000), every: refreshEveryMs / 1000)
+    }
+}
+
+/// When the whole list of drives was last read, and how often (in seconds) it is read again.
+struct DisksRefresh: Equatable, Sendable {
+    var at: Date
+    var every: TimeInterval
+
+    var next: Date { at.addingTimeInterval(every) }
 }
 
 struct DiskResponse: Decodable, Equatable, Sendable {

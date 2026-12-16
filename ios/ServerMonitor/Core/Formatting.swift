@@ -30,6 +30,19 @@ enum Format {
         return "\(minutes)m"
     }
 
+    /// How long until the next full refresh of the drives: hours and minutes ("1:05") from a minute on, then seconds ("42s").
+    static func countdown(seconds: Double) -> String {
+        if seconds < 60 { return "\(Int(max(0, seconds.rounded(.up))))s" }
+        let minutes = Int(seconds / 60)
+        return "\(minutes / 60):" + String(format: "%02d", minutes % 60)
+    }
+
+    /// How often the drives are read again: "hour", or "15 minutes".
+    static func refreshEvery(seconds: Double) -> String {
+        let minutes = Int((seconds / 60).rounded())
+        return minutes == 60 ? "hour" : "\(minutes) minutes"
+    }
+
     /// A percentage that is already one, as a whole number: "17%".
     static func share(_ percent: Double) -> String { "\(Int(percent.rounded()))%" }
 

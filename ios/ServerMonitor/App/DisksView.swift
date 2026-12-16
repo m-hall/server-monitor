@@ -16,7 +16,10 @@ struct DisksView: View {
                     Section {
                         Toggle("Show system volumes", isOn: $showSystem)
                     } footer: {
-                        Text(count)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(count)
+                            if let refresh = model.disksRefresh { RefreshSchedule(refresh: refresh) }
+                        }
                     }
                     ForEach(model.disks) { drive in
                         DiskSection(model: model, drive: drive, showSystem: showSystem) { sheet = .limits(drive) }
@@ -43,6 +46,19 @@ struct DisksView: View {
         let mounted = volumes.filter(\.mounted).count
         if model.disks.isEmpty { return "No disks found." }
         return "\(model.disks.count) disk\(model.disks.count == 1 ? "" : "s"), \(mounted) of \(volumes.count) volumes mounted. The server reads its disks once an hour; refresh to see a change now."
+    }
+}
+
+/// When the whole list was last read, how often that happens, and the time to the next one, counted down every second.
+private struct RefreshSchedule: View {
+    let refresh: DisksRefresh
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = refresh.next.timeIntervalSince(context.date)
+            Text("Last full refresh \(refresh.at.formatted(date: .omitted, time: .standard)). Every \(Format.refreshEvery(seconds: refresh.every)), when the list is next asked for; "
+                 + (left > 0 ? "next in \(Format.countdown(seconds: left))." : "due on the next request."))
+        }
     }
 }
 

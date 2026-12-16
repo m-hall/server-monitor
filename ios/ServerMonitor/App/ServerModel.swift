@@ -53,6 +53,7 @@ final class ServerModel {
     private(set) var storedApps: [String: StoredApp] = [:]
     private(set) var processes: [ProcessRow] = []
     private(set) var disks: [DiskDriveStatus] = []
+    private(set) var disksRefresh: DisksRefresh?   // when the server last read every drive, and how often it does
     private(set) var polling: Polling = .standard
     private(set) var pollSeconds = Polling.standard.dashboardSeconds
     private(set) var lastUpdated: Date?
@@ -241,7 +242,9 @@ final class ServerModel {
 
     func refreshDisks() async {
         await load {
-            disks = try await client.disks()
+            let list = try await client.diskList()
+            disks = list.disks
+            disksRefresh = list.refresh
             lastDiskRead = Date()
             hasLoadedDisks = true
         }
@@ -299,7 +302,7 @@ final class ServerModel {
         Keychain.deletePassword(for: profile.id)
         box.credentials = nil
         connection = .signInRequired(nil)
-        dashboard = nil; history = DashboardHistory(); apps = []; processes = []; disks = []; update = nil
+        dashboard = nil; history = DashboardHistory(); apps = []; processes = []; disks = []; disksRefresh = nil; update = nil
         installTask?.cancel(); installingVersion = nil; installOutcome = nil; updateProblem = nil
         hasLoadedDashboard = false; hasLoadedServices = false; hasLoadedProcesses = false; hasLoadedDisks = false
         banner = nil
@@ -392,7 +395,9 @@ final class ServerModel {
         busy.insert("all-disks")
         defer { busy.remove("all-disks") }
         do {
-            disks = try await client.refreshDisks()
+            let list = try await client.refreshDiskList()
+            disks = list.disks
+            disksRefresh = list.refresh
             hasLoadedDisks = true
             lastDiskRead = Date()
             banner = nil

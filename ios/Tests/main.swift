@@ -39,6 +39,11 @@ check(decode(StoredApp.self, #"{"id":"a","name":"A","check":{"type":"process","n
 let minimal = StoredApp(id: "a", name: "A", check: StoredCheck(type: .port, port: 80))
 
 // A drive's default nickname: the first letter of each word, or the first 3 letters of a one-word name.
+check(Format.countdown(seconds: 42.2) == "43s" && Format.countdown(seconds: 0) == "0s" && Format.countdown(seconds: -5) == "0s", "a countdown under a minute is in seconds")
+check(Format.countdown(seconds: 60) == "0:01" && Format.countdown(seconds: 3725) == "1:02" && Format.countdown(seconds: 3600) == "1:00", "a countdown of a minute or more is hours and minutes")
+check(Format.refreshEvery(seconds: 3600) == "hour" && Format.refreshEvery(seconds: 900) == "15 minutes", "the refresh rate is an hour or minutes")
+check(decode(DisksResponse.self, #"{"disks":[],"refreshedAt":1000000,"refreshEveryMs":3600000}"#)?.refresh?.next == Date(timeIntervalSince1970: 4600), "the disk list says when it was read and when it will be again")
+check(decode(DisksResponse.self, #"{"disks":[]}"#)?.refresh == nil, "a server from before the refresh time gives none")
 check(Format.defaultNickname("Plex Media Server") == "PMS", "a nickname defaults to the first letter of each word")
 check(Format.defaultNickname("Web-App") == "WA" && Format.defaultNickname("  Plex   Media ") == "PM", "a word is a run of letters and digits")
 check(Format.defaultNickname("PostgreSQL") == "Pos" && Format.defaultNickname("Go") == "Go", "a one-word name gives its first 3 letters")

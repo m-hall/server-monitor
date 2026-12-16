@@ -217,7 +217,8 @@ actor ServerClient {
     func processes(all: Bool) async throws -> [ProcessRow] {
         try await call("GET", "/api/processes\(all ? "?all=1" : "")", as: ProcessesResponse.self).processes
     }
-    func disks() async throws -> [DiskDriveStatus] { try await call("GET", "/api/disks", as: DisksResponse.self).disks }
+    func disks() async throws -> [DiskDriveStatus] { try await diskList().disks }
+    func diskList() async throws -> DisksResponse { try await call("GET", "/api/disks", as: DisksResponse.self) }
 
     // MARK: Actions
 
@@ -268,8 +269,10 @@ actor ServerClient {
         _ = try await call("POST", "/api/processes/\(pid)/quit", body: QuitProcessBody(force: force, started: started), as: Acknowledgement.self)
     }
 
-    func refreshDisks() async throws -> [DiskDriveStatus] {
-        try await call("POST", "/api/disks/refresh", as: DisksResponse.self).disks
+    func refreshDisks() async throws -> [DiskDriveStatus] { try await refreshDiskList().disks }
+
+    func refreshDiskList() async throws -> DisksResponse {
+        try await call("POST", "/api/disks/refresh", as: DisksResponse.self)
     }
 
     func refreshDisk(_ id: String) async throws -> DiskDriveStatus {
