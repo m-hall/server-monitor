@@ -12,7 +12,7 @@ import { hashPassword } from '../src/auth.ts';
 import { loadTlsCredentials } from '../src/cert.ts';
 import { createServer } from '../src/server.ts';
 import { ProcessTable } from '../src/procs.ts';
-import { DiskTable, DiskListError } from '../src/disks.ts';
+import { DiskTable, DiskListError, DiskActionError } from '../src/disks.ts';
 import type { DiskReader } from '../src/disks.ts';
 import { SystemMonitor } from '../src/stats.ts';
 import { UpdateManager } from '../src/updates.ts';
@@ -121,6 +121,7 @@ test('auth: public page, protected API, login, CSRF, logout, lockout', async (t)
   const wrong = { Cookie: cookie, 'X-CSRF-Token': 'wrong' };
   for (const [method, p] of [['POST', '/api/apps/x/start'], ['POST', '/api/apps/x/quit'], ['POST', '/api/processes/1/quit'],
     ['PUT', '/api/config/disk'], ['POST', '/api/disks/refresh'], ['POST', '/api/disks/disk1/refresh'],
+    ['POST', '/api/disks/volumes/disk1s2/mount'], ['POST', '/api/disks/volumes/disk1s2/unmount'],
     ['PUT', '/api/config/apps/x'], ['PUT', '/api/config/polling'], ['DELETE', '/api/config/apps/x'], ['POST', '/api/logout']]) {
     assert.equal((await request(port, method, p, { body: {}, headers: noCsrf })).status, 403, `${method} ${p} without token`);
     assert.equal((await request(port, method, p, { body: {}, headers: wrong })).status, 403, `${method} ${p} wrong token`);
@@ -226,6 +227,50 @@ test('disk list', async (t) => {
   assert.equal(res.json.disks.length, 1);
   const [stick] = res.json.disks[0].volumes;
   assert.deepEqual([stick.name, stick.mounted, stick.mountPoint, stick.usedBytes, stick.freeBytes], ['Stick', true, '/Volumes/Stick', 500, 400]);
+});
+
+test('volumes can be mounted and unmounted, and the answer is the drive as it is now', async (t) => {
+  let mountPoint: string | undefined = '/Volumes/Stick';
+  const tried: string[] = [];
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: [{
+        DeviceIdentifier: 'disk9', Size: 1000,
+        Partitions: [
+          { DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: mountPoint },
+          { DeviceIdentifier: 'disk9s2', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Broken' },
+        ],
+      }],
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 900, freeBytes: 400 }),
+    setMounted: async (id, mount) => {
+      tried.push(`${mount ? 'mount' : 'unmount'} ${id}`);
+      if (id === 'disk9s2') throw new DiskActionError('Volume Broken on disk9s2 failed to mount: it needs repair');
+      mountPoint = mount ? '/Volumes/Stick' : undefined;
+    },
+  };
+  const { get, send } = await boot(t, { disks: new DiskTable({ reader }) });
+  assert.equal((await get('/api/disks')).json.disks[0].volumes[0].mounted, true);
+
+  const off = await send('POST', '/api/disks/volumes/disk9s1/unmount', {});
+  assert.equal(off.status, 200);
+  assert.deepEqual([off.json.disk.id, off.json.disk.volumes[0].mounted, off.json.disk.volumes[0].mountPoint], ['disk9', false, null]);
+  assert.equal((await get('/api/disks')).json.disks[0].volumes[0].mounted, false); // the list has it too
+
+  const on = await send('POST', '/api/disks/volumes/disk9s1/mount', {});
+  assert.deepEqual([on.status, on.json.disk.volumes[0].mounted], [200, true]);
+
+  const broken = await send('POST', '/api/disks/volumes/disk9s2/mount', {});
+  assert.equal(broken.status, 409);
+  assert.match(broken.json.error, /needs repair/);
+
+  assert.equal((await send('POST', '/api/disks/volumes/disk7s1/mount', {})).status, 404); // not in the list
+  assert.equal((await send('POST', '/api/disks/volumes/disk9s1/eject', {})).status, 404);
+  assert.equal((await send('POST', '/api/disks/volumes/not-a-volume/unmount', {})).status, 404);
+  assert.equal((await send('POST', '/api/disks/volumes/disk9s1;reboot/unmount', {})).status, 404);
+  assert.deepEqual(tried, ['unmount disk9s1', 'mount disk9s1', 'mount disk9s2']);
 });
 
 test('the dashboard tab: the machine, and what counts toward the status', async (t) => {

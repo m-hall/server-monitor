@@ -124,6 +124,7 @@ export interface DiskVolume {
   freeBytes: number | null;
   shared: boolean;
   system: boolean; // macOS's own housekeeping volumes (Preboot, Recovery, EFI ...)
+  canUnmount: boolean; // false for the volumes macOS itself runs from (the startup volume and everything under /System)
 }
 
 // One physical drive, with the volumes on it.

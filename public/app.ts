@@ -801,10 +801,11 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   const table = el('table');
   const header = el('tr');
   for (const label of ['Volume', 'Status', 'Mount point', 'Used', 'Free', 'Size']) header.append(el('th', ['Used', 'Free', 'Size'].includes(label) ? 'num' : '', label));
+  header.append(el('th'));
   const thead = el('thead');
   thead.append(header);
   const tbody = el('tbody');
-  tbody.append(...volumes.map(volumeRow));
+  tbody.append(...volumes.map((v) => volumeRow(drive, v)));
   table.append(thead, tbody);
   const wrap = el('div', 'table-wrap');
   wrap.append(table);
@@ -912,7 +913,7 @@ async function refreshAllDisks(): Promise<void> {
   }
 }
 
-function volumeRow(v: DiskVolume): HTMLTableRowElement {
+function volumeRow(drive: DiskDriveStatus, v: DiskVolume): HTMLTableRowElement {
   const tr = el('tr');
   const name = el('td', '', v.name);
   name.append(el('span', 'cmd', v.kind));
@@ -938,8 +939,30 @@ function volumeRow(v: DiskVolume): HTMLTableRowElement {
   const free = v.freeBytes === null ? '—' : formatBytes(v.freeBytes);
   const size = el('td', 'num', v.sizeBytes > 0 ? formatBytes(v.sizeBytes) : '—');
   if (v.shared) size.title = 'Shared with the other volumes in this APFS container';
-  tr.append(name, status, mountPoint, usage, el('td', 'num', free), size);
+  const actions = el('td', 'row-actions');
+  if (!v.mounted) {
+    const mount = button('Mount', 'small', () => setMounted(drive, v, true, mount));
+    actions.append(mount);
+  } else if (v.canUnmount) {
+    const unmount = button('Unmount', 'small', () => setMounted(drive, v, false, unmount));
+    actions.append(unmount);
+  }
+  tr.append(name, status, mountPoint, usage, el('td', 'num', free), size, actions);
   return tr;
+}
+
+// Mounts or unmounts one volume. The server answers with the drive as it is afterwards, so the card shows what happened.
+async function setMounted(drive: DiskDriveStatus, volume: DiskVolume, mount: boolean, trigger: HTMLButtonElement): Promise<void> {
+  trigger.disabled = true;
+  trigger.textContent = mount ? 'Mounting…' : 'Unmounting…';
+  try {
+    const { disk } = await api(`/api/disks/volumes/${encodeURIComponent(volume.id)}/${mount ? 'mount' : 'unmount'}`, { method: 'POST', body: {} });
+    state.disks = disk ? state.disks.map((d) => (d.id === drive.id ? disk : d)) : state.disks.filter((d) => d.id !== drive.id);
+    banner('');
+  } catch (err) {
+    banner(`Could not ${mount ? 'mount' : 'unmount'} ${volume.name}: ${(err as ApiError).message}`);
+  }
+  renderDisks();
 }
 
 // ---------- disk limits ----------

@@ -133,6 +133,7 @@ const ROUTES = {
   appIcon: new RegExp(`^/api/apps/${ID}/icon$`),
   disksRefresh: /^\/api\/disks\/refresh$/,
   diskRefresh: /^\/api\/disks\/(disk\d{1,6})\/refresh$/,
+  volumeMount: /^\/api\/disks\/volumes\/(disk\d{1,6}(?:s\d{1,6}){0,2})\/(mount|unmount)$/,
   procQuit: /^\/api\/processes\/(\d{1,10})\/quit$/,
   configApp: new RegExp(`^/api/config/apps/${ID}$`),
   configPolling: /^\/api\/config\/polling$/,
@@ -445,6 +446,13 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
     if (req.method === 'POST' && (m = ROUTES.diskRefresh.exec(url.pathname))) {
       const disk = await disks.refresh(m[1]);
       return disk ? send(res, 200, { disk: withLimits(disk) }) : send(res, 404, { error: 'That disk is no longer connected' });
+    }
+
+    if (req.method === 'POST' && (m = ROUTES.volumeMount.exec(url.pathname))) {
+      const mount = m[2] === 'mount';
+      const { volume, drive } = await disks.setMounted(m[1], mount);
+      console.log(`${stamp()} ${mount ? 'mounted' : 'unmounted'} volume "${volume.name}" (${volume.id}) by ${session.username} from ${ip}`);
+      return send(res, 200, { disk: drive ? withLimits(drive) : null });
     }
 
     if (req.method === 'POST' && (m = ROUTES.procQuit.exec(url.pathname))) {

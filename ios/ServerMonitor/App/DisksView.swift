@@ -101,7 +101,11 @@ struct DiskSection: View {
             if volumes.isEmpty {
                 Text(hidden > 0 ? "Only system volumes (\(hidden) hidden)." : "No volumes on this disk.").font(.footnote).foregroundStyle(.secondary)
             }
-            ForEach(volumes) { VolumeRow(volume: $0) }
+            ForEach(volumes) { volume in
+                VolumeRow(volume: volume, busy: model.busy.contains(volume.id)) { mount in
+                    Task { await model.setMounted(volume, of: drive, mount: mount) }
+                }
+            }
             if hidden > 0 && !volumes.isEmpty {
                 Text("\(hidden) system volume\(hidden == 1 ? "" : "s") hidden.").font(.caption).foregroundStyle(.secondary)
             }
@@ -143,6 +147,8 @@ struct FlowBadges: View {
 
 struct VolumeRow: View {
     let volume: DiskVolume
+    let busy: Bool
+    let setMounted: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -164,6 +170,15 @@ struct VolumeRow: View {
                 stat("Free", volume.freeBytes)
                 stat("Size", volume.sizeBytes > 0 ? volume.sizeBytes : nil)
                 if volume.shared { Text("shared").font(.caption2).foregroundStyle(.tertiary) }
+            }
+            if !volume.mounted || volume.unmountable {
+                HStack(spacing: 10) {
+                    Button(volume.mounted ? "Unmount" : "Mount") { setMounted(!volume.mounted) }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(busy)
+                    if busy { ProgressView() }
+                }
             }
         }
         .padding(.vertical, 2)

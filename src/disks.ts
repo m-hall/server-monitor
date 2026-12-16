@@ -75,6 +75,8 @@ export interface DiskReader {
   raid?(): Promise<RaidList>;
   info(id: string): Promise<DiskInfo>;
   space(mountPoint: string): Promise<Space | null>;
+  // Mounts or unmounts one volume (never forced). Rejects with a DiskActionError that says why it didn't work.
+  setMounted?(volumeId: string, mount: boolean): Promise<void>;
 }
 
 // Drives rarely change, and reading them costs a few processes. A drive that has just been plugged in or ejected is
@@ -95,6 +97,19 @@ class DiskListError extends Error {
     super(message);
     this.name = 'DiskListError';
     this.status = 500;
+    this.expose = true;
+  }
+}
+
+// Thrown when a volume can't be mounted or unmounted; the message (diskutil's own, mostly) is safe to show to the signed-in user.
+class DiskActionError extends Error {
+  status: number;
+  expose: boolean;
+
+  constructor(message: string, status = 409) {
+    super(message);
+    this.name = 'DiskActionError';
+    this.status = status;
     this.expose = true;
   }
 }
@@ -121,6 +136,15 @@ const macDisks: DiskReader = {
   apfs: () => diskutil<ApfsList>(['apfs', 'list', '-plist']),
   raid: () => diskutil<RaidList>(['appleRAID', 'list', '-plist']),
   info: (id) => diskutil<DiskInfo>(['info', '-plist', id]),
+  // Unmounting can take a while: macOS asks the programs using the volume, and flushes what it holds.
+  setMounted: (volumeId, mount) => new Promise<void>((resolve, reject) => {
+    execFile('diskutil', [mount ? 'mount' : 'unmount', volumeId], { timeout: 60_000 }, (err, stdout, stderr) => {
+      if (!err) return resolve();
+      // diskutil explains itself, on stdout or on stderr ("Volume X on disk2s2 failed to unmount: dissented by PID 123 (Finder)")
+      const why = [stderr, stdout].map((text) => text.trim().split('\n')[0]).find(Boolean);
+      reject(new DiskActionError(why || `Could not ${mount ? 'mount' : 'unmount'} ${volumeId}: diskutil failed (${err.message})`));
+    });
+  }),
   // statfs on a volume that has stopped answering can hang, which would hang the whole tab.
   async space(mountPoint) {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -143,6 +167,10 @@ const OPTICAL_NAME = /DVD|\bCD-?(ROM|R|RW|DA)?\b|BLU-?RAY|\bBD-/i;
 function isOptical(info: DiskInfo, name: string): boolean {
   return Boolean(info.OpticalDeviceType || info.OpticalMediaType || info.OpticalDriveType) || OPTICAL_NAME.test(info.MediaName ?? name);
 }
+
+// The startup volume and the ones under /System (Data, Preboot, VM ...) are what macOS runs from; diskutil would refuse
+// to unmount them, and they are not offered.
+const canUnmount = (mountPoint: string | null) => mountPoint !== '/' && !mountPoint?.startsWith('/System/');
 
 const idNumber = (id: string) => Number(/\d+/.exec(id)?.[0] ?? 0);
 
@@ -208,6 +236,7 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
         freeBytes: mountPoint === null ? details?.CapacityFree ?? null : null,
         shared: true,
         system: (roles.get(v.DeviceIdentifier) ?? []).some((r) => SYSTEM_ROLES.has(r)),
+        canUnmount: canUnmount(mountPoint),
       };
     });
   };
@@ -223,6 +252,7 @@ function buildDrives(list: DiskList, apfs: ApfsList, infos: Map<string, DiskInfo
     freeBytes: null,
     shared: false,
     system: SYSTEM_PARTITIONS.has(p.Content ?? ''),
+    canUnmount: canUnmount(p.MountPoint || null),
   });
 
   const sets = raidSets(list, raid, infos);
@@ -353,6 +383,24 @@ class DiskTable {
     return fresh;
   }
 
+  // Mounts or unmounts one volume, then reads its drive again. Resolves to the volume as it was listed and to the drive
+  // as it is now (null if it has gone). Only volumes that were listed can be asked for: the list is what says they exist.
+  async setMounted(volumeId: string, mount: boolean): Promise<{ volume: DiskVolume; drive: DiskDrive | null }> {
+    const owner = (await this.drives()).find((d) => d.volumes.some((v) => v.id === volumeId));
+    const volume = owner?.volumes.find((v) => v.id === volumeId);
+    if (!owner || !volume) throw new DiskActionError('That volume is not in the disk list; refresh the disks first', 404);
+    if (!mount && !volume.canUnmount) throw new DiskActionError(`${volume.name} is part of what macOS runs from, so it can't be unmounted`, 403);
+    if (!this.reader.setMounted) throw new DiskActionError('This server can not mount or unmount volumes', 501);
+    try {
+      await this.reader.setMounted(volumeId, mount);
+    } finally {
+      // Read again even when it failed: a volume that was only half there is better shown as it is. Errors here are
+      // not the ones to report.
+      await this.refresh(owner.id).catch(() => {});
+    }
+    return { volume, drive: (await this.drives()).find((d) => d.id === owner.id) ?? null };
+  }
+
   async load(only?: string): Promise<DiskDrive[]> {
     try {
       return await this.read(only);
@@ -392,4 +440,4 @@ class DiskTable {
   }
 }
 
-export { DiskTable, DiskListError, buildDrives };
+export { DiskTable, DiskListError, DiskActionError, buildDrives };

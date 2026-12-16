@@ -279,6 +279,11 @@ actor ServerClient {
         try await call("POST", "/api/disks/\(Self.segment(id))/refresh", as: DiskResponse.self).disk
     }
 
+    /// Mounts or unmounts one volume, and answers with its drive as it is afterwards (nil when the drive has gone).
+    func setMounted(_ volumeID: String, mount: Bool) async throws -> DiskDriveStatus? {
+        try await call("POST", "/api/disks/volumes/\(Self.segment(volumeID))/\(mount ? "mount" : "unmount")", as: VolumeResponse.self).disk
+    }
+
     @discardableResult
     func save(_ app: StoredApp) async throws -> StoredApp {
         try await call("PUT", "/api/config/apps/\(Self.segment(app.id))", body: AppBody(app: app), as: AppResponse.self).app

@@ -118,6 +118,8 @@ let driveJSON = #"""
  "cloudyFromBytes":1600888930304,"stormyFromBytes":1900000000000}
 """#
 let decodedDrive = decode(DiskDriveStatus.self, driveJSON)
+check(decodedDrive?.volumes.allSatisfy { $0.unmountable } == true && decodedDrive?.volumes[0].canUnmount == nil, "a server from before unmounting leaves it to the app to offer it")
+check(decode(DiskVolume.self, #"{"id":"disk1s1","name":"Data","kind":"APFS","mounted":true,"mountPoint":"/System/Volumes/Data","sizeBytes":1,"usedBytes":null,"freeBytes":null,"shared":true,"system":false,"canUnmount":false}"#)?.unmountable == false, "a volume macOS runs from is not offered for unmounting")
 check(decodedDrive?.sizeBytes == 2_001_111_162_880 && decodedDrive?.volumes[1].usedBytes == nil && decodedDrive?.volumes[1].mountPoint == nil, "decodes a drive (sizes past 32 bits, unmounted volumes)")
 check(decodedDrive?.limits.cloudy == .percent(80) && decodedDrive?.limits.stormy == .bytes(1_900_000_000_000) && decodedDrive?.zone == .cloudy, "decodes both kinds of level, and the zone")
 check(encoded(DiskLimits(cloudy: .percent(70), stormy: .bytes(5))) == #"{"cloudy":{"percent":70},"stormy":{"bytes":5}}"#, "levels are sent as the server wants them")
@@ -524,6 +526,7 @@ if let first = disks.first {
     let again = try? await client.refreshDisk(first.id)
     check(again?.id == first.id, "server: refreshes one drive")
     if case .http(let status, _)? = await failure({ try await client.refreshDisk("disk99999") }) { check(status == 404, "server: a drive that isn't there is a 404") } else { check(false, "server: a drive that isn't there is a 404") }
+    if case .http(let status, _)? = await failure({ try await client.setMounted("disk99999s1", mount: true) }) { check(status == 404, "server: a volume that isn't listed is a 404 and is left alone") } else { check(false, "server: a volume that isn't listed is a 404 and is left alone") }
     let allAgain = try? await client.refreshDisks()
     check(allAgain?.count == disks.count, "server: refreshes every drive")
 }

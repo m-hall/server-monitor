@@ -190,6 +190,10 @@ struct DiskVolume: Codable, Equatable, Identifiable, Sendable {
     var freeBytes: Int64?
     var shared: Bool
     var system: Bool
+    var canUnmount: Bool? = nil  // false for the volumes macOS runs from; missing from an older server, which offered no unmounting
+
+    /// Whether to offer Unmount for it: only an older server (which can't do it either) leaves this out.
+    var unmountable: Bool { canUnmount ?? true }
 }
 
 /// When a drive starts to fill up: a level is a share of the drive, or an amount of used space.
@@ -420,6 +424,11 @@ struct DisksRefresh: Equatable, Sendable {
 
 struct DiskResponse: Decodable, Equatable, Sendable {
     var disk: DiskDriveStatus
+}
+
+/// The answer to mounting or unmounting a volume: its drive as it is now (nil when the drive has gone).
+struct VolumeResponse: Decodable, Equatable, Sendable {
+    var disk: DiskDriveStatus?
 }
 
 struct AppResponse: Decodable, Equatable, Sendable {

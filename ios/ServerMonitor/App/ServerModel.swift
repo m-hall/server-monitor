@@ -391,6 +391,19 @@ final class ServerModel {
         }
     }
 
+    func setMounted(_ volume: DiskVolume, of drive: DiskDriveStatus, mount: Bool) async {
+        busy.insert(volume.id)
+        defer { busy.remove(volume.id) }
+        do {
+            let fresh = try await client.setMounted(volume.id, mount: mount)
+            if let fresh { disks = disks.map { $0.id == drive.id ? fresh : $0 } } else { disks.removeAll { $0.id == drive.id } }
+            banner = nil
+        } catch is CancellationError {
+        } catch {
+            banner = "Could not \(mount ? "mount" : "unmount") \(volume.name): \(error.localizedDescription)"
+        }
+    }
+
     func refreshAllDisks() async {
         busy.insert("all-disks")
         defer { busy.remove("all-disks") }

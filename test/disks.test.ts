@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DiskTable, DiskListError, buildDrives } from '../src/disks.ts';
+import { DiskTable, DiskListError, DiskActionError, buildDrives } from '../src/disks.ts';
 import type { ApfsList, DiskInfo, DiskList, DiskReader, RaidList, Space } from '../src/disks.ts';
 
 // An internal drive holding one APFS container (with a sealed system volume, which diskutil lists twice, and an
@@ -200,6 +200,68 @@ test('disks: refreshing a drive that has been unplugged drops it, and one that h
   assert.equal((await table.refresh('disk2'))?.id, 'disk2');
   assert.deepEqual((await table.drives()).map((d) => d.id), ['disk0', 'disk2', 'disk3']);
   assert.equal(await table.refresh('disk99'), null);
+});
+
+// A reader whose volumes really do come and go: the mount points are what setMounted() changes.
+function mountable() {
+  const mountPoints = new Map<string, string | undefined>([['disk2s2', '/Volumes/Backups'], ['disk2s3', undefined]]);
+  const calls: string[] = [];
+  const asked: string[] = [];
+  const table = new DiskTable({
+    reader: reader({
+      list: async () => ({
+        AllDisksAndPartitions: list.AllDisksAndPartitions!.map((d) => (d.DeviceIdentifier !== 'disk2' ? d : {
+          ...d,
+          Partitions: d.Partitions!.map((p) => (mountPoints.has(p.DeviceIdentifier) ? { ...p, MountPoint: mountPoints.get(p.DeviceIdentifier) } : p)),
+        })),
+      }),
+      info: async (id) => { asked.push(id); return infos[id] ?? {}; },
+      setMounted: async (id, mount) => {
+        calls.push(`${mount ? 'mount' : 'unmount'} ${id}`);
+        if (id === 'disk2s3' && mount) throw new DiskActionError('Volume Archive on disk2s3 failed to mount: it needs repair');
+        mountPoints.set(id, mount ? `/Volumes/${id}` : undefined);
+      },
+    }),
+  });
+  return { table, calls, asked };
+}
+
+test('disks: a volume is mounted and unmounted, and its drive is read again to show it', async () => {
+  const { table, calls, asked } = mountable();
+  const [, passport] = await table.drives();
+  assert.deepEqual(passport.volumes.map((v) => [v.id, v.mounted]), [['disk2s1', false], ['disk2s2', true], ['disk2s3', false]]);
+  asked.length = 0;
+
+  const off = await table.setMounted('disk2s2', false);
+  assert.deepEqual(calls, ['unmount disk2s2']);
+  assert.equal(off.volume.name, 'Backups');
+  assert.deepEqual(off.drive?.volumes.map((v) => [v.id, v.mounted]), [['disk2s1', false], ['disk2s2', false], ['disk2s3', false]]);
+  assert.deepEqual(asked, ['disk2']); // only that drive was read again
+  assert.equal((await table.drives())[1].volumes[1].mounted, false);
+
+  const on = await table.setMounted('disk2s2', true);
+  assert.deepEqual(calls, ['unmount disk2s2', 'mount disk2s2']);
+  assert.equal(on.drive?.volumes[1].mountPoint, '/Volumes/disk2s2');
+});
+
+test('disks: a volume that will not mount says why, and an unknown one is not touched', async () => {
+  const { table, calls } = mountable();
+  await assert.rejects(table.setMounted('disk2s3', true), (err: DiskActionError) => err.status === 409 && /needs repair/.test(err.message));
+  await assert.rejects(table.setMounted('disk99s1', true), (err: DiskActionError) => err.status === 404);
+  assert.deepEqual(calls, ['mount disk2s3']);
+});
+
+test('disks: the volumes macOS runs from are not unmounted, but a reader that cannot mount says so', async () => {
+  const { table, calls } = mountable();
+  const internal = (await table.drives())[0];
+  assert.deepEqual(internal.volumes.map((v) => [v.name, v.mountPoint, v.canUnmount]),
+    [['Macintosh HD', '/', false], ['Data', '/System/Volumes/Data', false], ['Recovery', null, true]]);
+  assert.deepEqual((await table.drives())[1].volumes.map((v) => v.canUnmount), [true, true, true]);
+  await assert.rejects(table.setMounted('disk1s2', false), (err: DiskActionError) => err.status === 403 && /macOS runs from/.test(err.message));
+  assert.deepEqual(calls, []);
+
+  const plain = new DiskTable({ reader: reader() }); // the canned reader has no setMounted
+  await assert.rejects(plain.setMounted('disk2s2', false), (err: DiskActionError) => err.status === 501);
 });
 
 test('disks: a Fusion drive (two partitions, one container) lists its volumes once', () => {

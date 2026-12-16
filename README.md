@@ -143,7 +143,7 @@ any Server Monitor 1.2 or newer. It does everything the dashboard does, and you 
 - **Services.** Status, **Start**, **Quit** and **Force quit** (each asks first), details with every process, and adding,
   editing and deleting services. **Monitor** on a process fills the editor in, as on the web.
 - **Processes.** Search by name, pid, port or command; sort; "Only mine"; quit or force quit what the server allows.
-- **Disks.** Zones, volumes, refresh one or all, **Show system volumes**, and each drive's limits and tracking (its **Edit** button).
+- **Disks.** Zones, volumes, refresh one or all, **Mount** and **Unmount** on each volume, **Show system volumes**, and each drive's limits and tracking (its **Edit** button).
 - **Notifications.** The bell button turns on local notifications, with no push service or account involved. Each can be
   switched off: a service that counts toward the status goes offline or stops responding; a tracked drive reaches a worse
   zone (sunny to cloudy, cloudy to stormy); a server can't be connected to (it stops answering, needs you to sign in
@@ -434,8 +434,12 @@ reading them takes a few `diskutil` calls. The **Refresh** button on a drive (th
 you've mounted one of its volumes. **Refresh all** reads everything, which is also how a drive you've just plugged in
 shows up. A drive that has been unplugged disappears when you refresh it.
 
-Read-only: it only reads, and nothing on this tab can mount, unmount or erase anything. The information comes from
-`diskutil`, and the space from the file system itself, so it is the same as Finder and Disk Utility show.
+Each volume has a **Mount** or **Unmount** button, which runs `diskutil mount` or `diskutil unmount` on it and then reads that
+drive again. Unmounting is never forced: if a program is using the volume, macOS refuses and the page shows its reason (for
+example "dissented by PID 123 (Finder)"). The startup volume and the volumes under `/System` (Data, Preboot ...) have no Unmount
+button, and the server refuses to unmount them. Nothing on this tab can erase or format anything. Like starting a service,
+mounting and unmounting is available to anyone who is signed in, whatever `server.allowConfigEdit` says. The information comes
+from `diskutil`, and the space from the file system itself, so it is the same as Finder and Disk Utility show.
 
 ### Sunny, cloudy and stormy
 
@@ -519,7 +523,7 @@ settings, which you edit by hand and which need a restart:
 ## Security model
 
 **Signing in gives the ability to run commands as you.** You can edit a service's start command and then press
-Start, and you can quit your own processes. That's the point of the tool, but it means the password is the whole
+Start, and you can quit your own processes and unmount volumes. That's the point of the tool, but it means the password is the whole
 defence. Use a long one, prefer a VPN, and consider `killScope: "apps"` and/or `allowConfigEdit: false` once your
 services are set up.
 
