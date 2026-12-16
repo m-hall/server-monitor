@@ -456,7 +456,9 @@ function renderCounted(status: StatusSummary): void {
   for (const d of status.disks) {
     const row = el('div', `counted-row zone-${d.zone ?? 'unknown'}`);
     const text = el('div', 'counted-text');
-    text.append(el('div', 'name', `${d.name} (drive)`));
+    const name = el('div', 'name', `${d.nickname} (drive)`);
+    name.title = d.name; // the nickname stands in for the name here
+    text.append(name);
     if (d.usedBytes === null || d.sizeBytes === 0) {
       text.append(el('div', 'sub', 'How much of this drive is used is not known.'));
     } else {
@@ -465,14 +467,16 @@ function renderCounted(status: StatusSummary): void {
     row.append(el('span', 'dot'), text, el('div', 'state', d.zone ?? 'unknown'));
     rows.push(row);
   }
+  const notes: HTMLElement[] = [];
   if (rows.length === 0) {
-    rows.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
+    notes.push(el('div', 'sub', 'Nothing yet. Add a service on the Services tab, or track a drive from its Limits on the Disks tab.'));
   }
-  if (status.disksError) rows.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
+  if (status.disksError) notes.push(el('div', 'sub failed', `Tracked drives are left out for now: ${status.disksError}`));
   if (status.observeOnly > 0) {
-    rows.push(el('div', 'sub', `${status.observeOnly} service${status.observeOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
+    notes.push(el('div', 'sub', `${status.observeOnly} service${status.observeOnly === 1 ? ' is' : 's are'} set to observe only, and not counted.`));
   }
   box.replaceChildren(...rows);
+  $('counted-notes').replaceChildren(...notes);
 }
 
 function renderDashboard(): void {
@@ -702,11 +706,15 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   if (state.features.canEdit) head.append(button('Limits', 'small', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
+  const foot = el('div', 'card-foot');
+  const nickname = el('span', 'nickname', drive.nickname);
+  nickname.title = 'Nickname';
+  foot.append(nickname);
 
   const volumes = drive.volumes.filter((v) => showSystem || !v.system);
   const hidden = drive.volumes.length - volumes.length;
   if (volumes.length === 0) {
-    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'));
+    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'), foot);
     return card;
   }
   const table = el('table');
@@ -721,6 +729,7 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   wrap.append(table);
   card.append(wrap);
   if (hidden) card.append(el('div', 'sub', `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.`));
+  card.append(foot);
   return card;
 }
 
@@ -831,6 +840,7 @@ const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown a
   stormyValue: HTMLInputElement;
   stormyUnit: HTMLSelectElement;
   tracked: HTMLInputElement;
+  nickname: HTMLInputElement;
 };
 
 const UNIT_BYTES = { GB: 1e9, TB: 1e12 } as const;
@@ -856,6 +866,8 @@ function openLimits(drive: DiskDriveStatus): void {
   limitsFor = drive;
   $('limits-title').textContent = `Drive settings: ${drive.name}`;
   f.tracked.checked = drive.tracked;
+  f.nickname.value = drive.customNickname ? drive.nickname : '';
+  f.nickname.placeholder = defaultNickname(drive.name);
   $('limits-hint').textContent = drive.usedBytes === null
     ? `${formatBytes(drive.sizeBytes)} drive. ${drive.customLimits ? '' : 'These are the defaults.'}`
     : `${formatBytes(drive.usedBytes)} used of ${formatBytes(drive.sizeBytes)}. ${drive.customLimits ? '' : 'These are the defaults.'}`;
@@ -870,7 +882,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, nickname: limitsForm().nickname.value.trim() } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {

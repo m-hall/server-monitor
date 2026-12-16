@@ -43,11 +43,11 @@
 
     <section id="view-dashboard">
       <div id="status-hero" class="card hero none" role="status"></div>
+      <h2 class="section-title">Counts toward the status</h2>
+      <div id="counted" class="counted"></div>
+      <div id="counted-notes" class="counted-notes"></div>
       <h2 class="section-title">This Mac <span id="machine" class="muted"></span></h2>
       <div id="stats" class="stats"></div>
-      <h2 class="section-title">Counts toward the status</h2>
-      <p class="hint section-hint">The services that aren't set to observe only, and the drives tracked in the menu bar. They decide the colour of the menu bar icon.</p>
-      <div id="counted" class="card counted"></div>
     </section>
 
     <section id="view-services" hidden>
@@ -234,6 +234,9 @@
     <form id="limits-form" method="dialog" autocomplete="off">
       <h2 id="limits-title">Drive settings</h2>
       <p id="limits-hint" class="hint"></p>
+      <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
+      <p class="hint">Shown at the bottom of the drive's card and in place of its name on the Dashboard tab. Left blank, it is
+        the first letter of each word of the name (or the first 3 letters, if the name is one word).</p>
       <fieldset>
         <legend>&#9729;&#65039; Cloudy from</legend>
         <div class="level">

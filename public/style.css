@@ -90,7 +90,8 @@ input, select, textarea {
 button.danger { background: var(--offline); border-color: var(--offline); color: #fff; }
 button.small { padding: 4px 10px; font-size: 0.85rem; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
-.actions-row .nickname { margin-right: auto; align-self: center; color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
+.card-foot { display: flex; margin-top: 4px; }
+.card-foot .nickname, .actions-row .nickname { margin-right: auto; align-self: center; color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
 .actions-row button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
 button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tooltip {
@@ -193,11 +194,18 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .spark-line.in { stroke: var(--accent); }
 .spark-line.out { stroke: var(--muted); }
 
-.counted { display: grid; gap: 0; padding: 4px 16px; }
-.counted > * { padding: 10px 0; border-bottom: 1px solid var(--border); }
-.counted > *:last-child { border-bottom: 0; }
-.counted-row { display: flex; align-items: center; gap: 10px; }
+.counted { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.counted-row {
+  display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 10px;
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+}
+.counted-row .dot { width: 10px; height: 10px; margin-top: 5px; }
 .counted-text { flex: 1; min-width: 0; }
+.counted-row .name { font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counted-row .sub { font-size: 0.75rem; overflow-wrap: anywhere; }
+.counted-row .state { font-size: 0.7rem; margin-top: 2px; }
+.counted-notes { display: grid; gap: 4px; margin-top: 8px; }
+.counted-notes:empty { display: none; }
 .counted-row.unresponsive .dot, .counted-row.zone-cloudy .dot { background: var(--starting); }
 .counted-row.zone-sunny .dot { background: var(--online); }
 .counted-row.zone-stormy .dot { background: var(--offline); }
