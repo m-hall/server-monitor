@@ -361,7 +361,7 @@ status. Left blank it is worked out from the name: the first letter of each word
 file only holds a nickname when you've chosen one, so changing a service's name changes its default nickname with it.
 
 Drives have nicknames too: set one in a drive's **Limits** on the Disks tab (`diskNicknames` in `config.json`, filed under
-the drive's key like its limits). It is shown at the bottom left of the drive's card and in place of its name on the
+the drive's key like its limits). It is shown at the top left of the drive's card and in place of its name on the
 Dashboard tab, and is worked out from the drive's name the same way when left blank.
 
 ### Which services count toward the menu bar

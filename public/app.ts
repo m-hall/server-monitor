@@ -702,19 +702,17 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   }
   const refresh = button('Refresh', 'small', () => refreshDisk(drive, refresh));
   refresh.title = 'Read this disk again. The list is otherwise remembered for an hour.';
-  head.append(title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
+  const nickname = el('span', 'nickname', drive.nickname);
+  nickname.title = 'Nickname';
+  head.append(nickname, title, el('div', 'sub', `${drive.id} · ${formatBytes(drive.sizeBytes)} · checked ${new Date(drive.checkedAt).toLocaleTimeString()}`));
   if (state.features.canEdit) head.append(button('Limits', 'small', () => openLimits(drive)));
   head.append(refresh);
   card.append(head, spaceSummary(drive));
-  const foot = el('div', 'card-foot');
-  const nickname = el('span', 'nickname', drive.nickname);
-  nickname.title = 'Nickname';
-  foot.append(nickname);
 
   const volumes = drive.volumes.filter((v) => showSystem || !v.system);
   const hidden = drive.volumes.length - volumes.length;
   if (volumes.length === 0) {
-    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'), foot);
+    card.append(el('div', 'sub', hidden ? `Only system volumes (${hidden} hidden).` : 'No volumes on this disk.'));
     return card;
   }
   const table = el('table');
@@ -729,7 +727,6 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   wrap.append(table);
   card.append(wrap);
   if (hidden) card.append(el('div', 'sub', `${hidden} system volume${hidden === 1 ? '' : 's'} hidden.`));
-  card.append(foot);
   return card;
 }
 

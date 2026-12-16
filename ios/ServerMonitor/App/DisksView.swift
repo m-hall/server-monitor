@@ -60,6 +60,10 @@ struct DiskSection: View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
+                    Text(drive.label)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel("Nickname \(drive.label)")
                     Text(drive.name).font(.headline)
                     Spacer(minLength: 0)
                 }
@@ -68,11 +72,6 @@ struct DiskSection: View {
                     .font(.caption).foregroundStyle(.secondary)
                 space
                 HStack(spacing: 10) {
-                    Text(drive.label)
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .accessibilityLabel("Nickname \(drive.label)")
-                    Spacer()
                     if model.canEdit { Button("Limits", action: limits).buttonStyle(.bordered) }
                     Button { Task { await model.refreshDisk(drive) } } label: { Text("Refresh") }
                         .buttonStyle(.bordered)

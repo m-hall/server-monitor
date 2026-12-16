@@ -90,8 +90,7 @@ input, select, textarea {
 button.danger { background: var(--offline); border-color: var(--offline); color: #fff; }
 button.small { padding: 4px 10px; font-size: 0.85rem; }
 .actions-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; margin-top: auto; }
-.card-foot { display: flex; margin-top: 4px; }
-.card-foot .nickname, .actions-row .nickname { margin-right: auto; align-self: center; color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
+.actions-row .nickname { margin-right: auto; align-self: center; color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
 .actions-row button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px; line-height: 0; }
 button.icon svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .tooltip {
@@ -118,6 +117,7 @@ td .cmd { display: block; color: var(--muted); font-size: 0.75rem; max-width: 36
 .disk { display: grid; gap: 10px; }
 .disk-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
 .disk-head .name { flex: 1; }
+.disk-head .nickname { color: var(--muted); font-size: 0.85rem; font-weight: 600; letter-spacing: 0.04em; }
 .toolbar .spacer { flex: 1; }
 .space { display: grid; gap: 6px; }
 .space-line { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; font-size: 0.88rem; }
