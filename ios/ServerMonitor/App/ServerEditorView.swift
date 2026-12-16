@@ -39,6 +39,8 @@ struct ServerEditorView: View {
                         .literalInput()
                         .submitLabel(.next)
                         .onSubmit { focus = .username }
+                } footer: {
+                    Text("The port is 8443 unless you set another with server.port. The connection is always HTTPS.")
                 }
 
                 Section {
@@ -55,6 +57,8 @@ struct ServerEditorView: View {
                         .onSubmit { Task { await save() } }
                 } header: {
                     Text("Login")
+                } footer: {
+                    Text("The password is kept in this device's Keychain, and only sent to this server.")
                 }
 
                 if let certificate {
@@ -77,6 +81,8 @@ struct ServerEditorView: View {
                             Text(Fingerprint.display(pinned)).font(.caption2.monospaced()).multilineTextAlignment(.trailing)
                         }
                         Button("Forget This Certificate", role: .destructive) { self.pinned = nil }
+                    } footer: {
+                        Text("The server will be asked to prove itself with a certificate this device already trusts, or you'll be asked about it again.")
                     }
                 }
             }
