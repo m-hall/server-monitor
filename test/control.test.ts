@@ -273,8 +273,8 @@ test('control socket tells the menu bar about tracked drives only', async (t) =>
   const { json } = await viaSocket(socket, 'GET', '/status');
   assert.equal(json.apps.length, 1);
   assert.deepEqual(json.disks, [ // a tracked drive that isn't connected is not listed
-    { id: 'Stick · 1000', name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'sunny', usedBytes: 400, sizeBytes: 1000 }, // 40% of 1000: under the default 80%
-    { id: 'Backup · 2000', name: 'Backup', nickname: 'Bac', symbol: 'external', zone: 'cloudy', usedBytes: 1900, sizeBytes: 2000 }, // over 50%, under 1950 bytes
+    { id: 'Stick · 1000', name: 'Stick', nickname: 'Sti', customNickname: false, symbol: 'external', zone: 'sunny', usedBytes: 400, sizeBytes: 1000 }, // 40% of 1000: under the default 80%
+    { id: 'Backup · 2000', name: 'Backup', nickname: 'Bac', customNickname: false, symbol: 'external', zone: 'cloudy', usedBytes: 1900, sizeBytes: 2000 }, // over 50%, under 1950 bytes
   ]);
 });
 
