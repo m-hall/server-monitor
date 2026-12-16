@@ -207,12 +207,31 @@ function showLogin() {
   if ($<HTMLDialogElement>('update-dialog').open) $<HTMLDialogElement>('update-dialog').close();
 }
 
+// Whether the Dashboard tab opens with the status summary. A per-browser choice, so it lives here and not in the config.
+const SUMMARY_KEY = 'showSummary';
+function summaryShown(): boolean {
+  try {
+    return localStorage.getItem(SUMMARY_KEY) !== 'false'; // shown unless it was turned off
+  } catch {
+    return true; // storage blocked: the default
+  }
+}
+function showSummary(shown: boolean): void {
+  try {
+    localStorage.setItem(SUMMARY_KEY, String(shown));
+  } catch {
+    // not remembered, but it still applies until the page is reloaded
+  }
+  $('status-hero').hidden = !shown;
+}
+
 function showDashboard() {
   $('login').hidden = true;
   $('dashboard').hidden = false;
   $('add-service').hidden = !state.features.canEdit;
   $('settings').hidden = !state.features.canEdit;
   $('updates').hidden = !state.features.updates;
+  $('status-hero').hidden = !summaryShown();
   renderUpdates();
   selectTab(state.tab);
 }
@@ -1052,6 +1071,7 @@ $<HTMLDialogElement>('editor').addEventListener('close', () => {
 const settingsForm = () => $<HTMLFormElement>('settings-form').elements as unknown as {
   dashboardSeconds: HTMLInputElement;
   menuBarSeconds: HTMLInputElement;
+  showSummary: HTMLInputElement;
 };
 
 async function openSettings() {
@@ -1060,6 +1080,7 @@ async function openSettings() {
     const { polling } = await api('/api/config');
     settingsForm().dashboardSeconds.value = String(polling.dashboardSeconds);
     settingsForm().menuBarSeconds.value = String(polling.menuBarSeconds);
+    settingsForm().showSummary.checked = summaryShown();
   } catch (err) {
     banner(`Could not load settings: ${(err as Error).message}`);
     return;
@@ -1082,6 +1103,7 @@ $<HTMLFormElement>('settings-form').addEventListener('submit', async (e) => {
       },
     });
     state.pollMs = polling.dashboardSeconds * 1000;
+    showSummary(f.showSummary.checked);
     $<HTMLDialogElement>('settings-dialog').close();
     refresh(); // restarts the timer at the new rate
   } catch (err) {

@@ -160,7 +160,7 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .section-title { font-size: 1rem; margin: 24px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
 .section-title .muted { font-size: 0.85rem; font-weight: 400; }
 .section-hint { margin: -4px 0 10px; }
-.hero { display: flex; align-items: center; gap: 14px; padding: 20px; }
+.hero { display: flex; align-items: center; gap: 14px; padding: 20px; margin-bottom: 12px; }
 .hero .dot { width: 20px; height: 20px; }
 .hero-title { font-size: 1.5rem; font-weight: 600; line-height: 1.2; }
 .hero.ok .dot { background: var(--online); }
@@ -194,7 +194,7 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 .spark-line.in { stroke: var(--accent); }
 .spark-line.out { stroke: var(--muted); }
 
-.counted { display: grid; gap: 8px; margin-top: 12px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.counted { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
 .counted-row {
   display: flex; align-items: center; min-width: 0; padding: 7px 10px;
   background: var(--card); border-radius: 10px;
