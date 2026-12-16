@@ -162,6 +162,11 @@ td.row-actions button { margin-left: 4px; }
 dialog { max-width: 520px; width: calc(100% - 32px); border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); padding: 20px; }
 dialog::backdrop { background: rgba(0, 0, 0, 0.5); }
 dialog h2 { margin: 0 0 12px; font-size: 1.1rem; }
+/* A modal's heading stays in view while its form scrolls: the title on the left, the status dropdown on the right. It
+   reaches over the dialog's padding so nothing shows above or beside it. */
+dialog .modal-head { position: sticky; top: -20px; z-index: 1; display: flex; align-items: center; gap: 12px; margin: -20px -20px 0; padding: 16px 20px 12px; background: var(--card); border-bottom: 1px solid var(--border); }
+dialog .modal-head h2 { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+dialog .modal-head select { width: auto; flex: none; }
 dialog form { display: grid; gap: 12px; }
 dialog label { display: grid; gap: 4px; font-size: 0.88rem; color: var(--muted); }
 dialog label.check { display: flex; }

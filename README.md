@@ -392,9 +392,10 @@ one). Choose a symbol in a drive's **Edit** window, under **Symbol**, which stay
 
 ### Which services count toward the menu bar
 
-Every service has an **Observe only** tick (in the editor, off by default; `observeOnly` in `config.json`, which
-older files spelled `affectsStatus: false`). Services that aren't observe only are checked in the background by the menu
-bar app, are listed in its menu, and decide the colour of its icon. Tick it for a service you only want to look at
+Every service has a status dropdown at the top right of its editor, **Tracked** or **Observe only** (Tracked by default;
+`observeOnly` in `config.json`, which older files spelled `affectsStatus: false`). A drive has the same dropdown in its
+Edit window, and starts as Observe only (`trackedDisks`). Services that aren't observe only are checked in the background by the menu
+bar app, are listed in its menu, and decide the colour of its icon. Choose Observe only for a service you only want to look at
 occasionally: it is then checked only when the dashboard asks, which is while the dashboard is open, and it shows an
 **observe only** badge there. It never appears in the menu bar menu or changes the icon, so a service that's often down
 on purpose doesn't leave it orange.

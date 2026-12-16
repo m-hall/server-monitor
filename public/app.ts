@@ -909,7 +909,7 @@ const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown a
   cloudyUnit: HTMLSelectElement;
   stormyValue: HTMLInputElement;
   stormyUnit: HTMLSelectElement;
-  tracked: HTMLInputElement;
+  tracked: HTMLSelectElement; // 'tracked' or 'observe'
   nickname: HTMLInputElement;
 };
 
@@ -935,7 +935,7 @@ function openLimits(drive: DiskDriveStatus): void {
   const f = limitsForm();
   limitsFor = drive;
   $('limits-title').textContent = `Drive settings: ${drive.name}`;
-  f.tracked.checked = drive.tracked;
+  f.tracked.value = drive.tracked ? 'tracked' : 'observe';
   f.nickname.value = drive.customNickname ? drive.nickname : '';
   f.nickname.placeholder = defaultNickname(drive.name);
   const automatic = DISK_SYMBOLS[drive.autoSymbol] ?? DISK_SYMBOLS.disk;
@@ -954,7 +954,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.checked, nickname: limitsForm().nickname.value.trim(), symbol: diskPicker.value() } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.value === 'tracked', nickname: limitsForm().nickname.value.trim(), symbol: diskPicker.value() } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {
@@ -990,7 +990,7 @@ interface EditorFields {
   start: HTMLTextAreaElement;
   cwd: HTMLInputElement;
   startGraceSeconds: HTMLInputElement;
-  observeOnly: HTMLInputElement;
+  observeOnly: HTMLSelectElement; // 'tracked' or 'observe'
 }
 
 const form = () => $<HTMLFormElement>('editor-form');
@@ -1034,7 +1034,7 @@ function openEditor(app: StoredApp | null | undefined, prefill?: StoredApp, hint
   f.start.value = src.start || '';
   f.cwd.value = src.cwd || '';
   f.startGraceSeconds.value = String(src.startGraceSeconds === undefined ? 30 : src.startGraceSeconds);
-  f.observeOnly.checked = Boolean(src.observeOnly);
+  f.observeOnly.value = src.observeOnly ? 'observe' : 'tracked';
   const detected = app ? state.apps.find((a) => a.id === app.id) : undefined;
   servicePicker.show(src.symbol ?? '', detected && detected.icon
     ? { icon: () => appIcon(detected), note: 'the app\'s own icon' }
@@ -1071,7 +1071,7 @@ function appFromForm(): StoredApp {
     start: f.start.value.trim() || undefined,
     cwd: f.cwd.value.trim() || undefined,
     startGraceSeconds: Number(f.startGraceSeconds.value),
-    observeOnly: f.observeOnly.checked,
+    observeOnly: f.observeOnly.value === 'observe',
     symbol: servicePicker.value() || undefined,
   };
   if (type !== 'process') app.process = matcherFrom(f, 'proc');

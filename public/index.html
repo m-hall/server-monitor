@@ -94,7 +94,13 @@
 
   <dialog id="editor">
     <form id="editor-form" method="dialog" autocomplete="off">
-      <h2 id="editor-title">Add service</h2>
+      <div class="modal-head">
+        <h2 id="editor-title">Add service</h2>
+        <select name="observeOnly" class="status-mode" aria-label="Status" title="Tracked: checked in the background, listed in the menu bar menu, and part of the icon's colour. Observe only: checked only while the dashboard is open, and left out of the menu bar.">
+          <option value="tracked">Tracked</option>
+          <option value="observe">Observe only</option>
+        </select>
+      </div>
       <p id="editor-hint" class="hint" hidden></p>
 
       <label>Name <input name="name" required maxlength="80"></label>
@@ -154,13 +160,6 @@
         <label>Wait this many seconds before calling a started app unresponsive
           <input name="startGraceSeconds" type="number" min="0" max="3600" value="30">
         </label>
-      </fieldset>
-
-      <fieldset>
-        <legend>Menu bar</legend>
-        <label class="check"><input name="observeOnly" type="checkbox"> Observe only</label>
-        <p class="hint">Unticked: checked in the background, listed in the menu bar menu, and part of the icon's colour.
-          Ticked: checked only while the dashboard is open, and left out of the menu bar.</p>
       </fieldset>
 
       <p id="editor-error" class="error" role="alert"></p>
@@ -234,11 +233,15 @@
 
   <dialog id="limits-dialog">
     <form id="limits-form" method="dialog" autocomplete="off">
-      <h2 id="limits-title">Drive settings</h2>
+      <div class="modal-head">
+        <h2 id="limits-title">Drive settings</h2>
+        <select name="tracked" class="status-mode" aria-label="Status" title="Tracked: listed in the menu bar menu with its zone, and its zone is part of the icon's colour (cloudy turns it orange, stormy red). Observe only: left out of the menu bar. The menu bar only knows what the disk list last read, which is remembered for an hour unless you refresh the drive here.">
+          <option value="tracked">Tracked</option>
+          <option value="observe">Observe only</option>
+        </select>
+      </div>
       <p id="limits-hint" class="hint"></p>
       <label>Nickname <input name="nickname" maxlength="20" autocomplete="off"></label>
-      <p class="hint">Shown at the bottom of the drive's card and in place of its name on the Dashboard tab. Left blank, it is
-        the first letter of each word of the name (or the first 3 letters, if the name is one word).</p>
       <div id="disk-symbol-picker"></div>
       <fieldset>
         <legend>&#9729;&#65039; Cloudy from</legend>
@@ -264,13 +267,6 @@
       </fieldset>
       <p class="hint">Below the cloudy level the drive is &#9728;&#65039; sunny. Each level is either a share of the drive
         or an amount of used space (GB and TB are 1000-based, as Finder counts them).</p>
-      <fieldset>
-        <legend>Menu bar</legend>
-        <label class="check"><input name="tracked" type="checkbox"> Track this drive in the menu bar</label>
-        <p class="hint">Ticked: the drive is listed in the menu bar menu with its zone, and its zone is part of the icon's
-          colour (cloudy turns it orange, stormy red). The menu bar only knows what the disk list last read, which is
-          remembered for an hour unless you refresh the drive here.</p>
-      </fieldset>
       <p id="limits-error" class="error" role="alert"></p>
       <div class="actions">
         <button id="limits-reset" type="button">Use the defaults</button>
