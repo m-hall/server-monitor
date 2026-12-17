@@ -129,7 +129,7 @@ test('the machine can be read when its tools are missing', async () => {
 
 const app = (id: string, status: AppStatus['status'], observeOnly = false): AppStatus => ({
   id, name: id.toUpperCase(), description: '', observeOnly, status, detail: `${id} is ${status}`, symbol: null, icon: false, canStart: false, canQuit: false,
-  processes: [], lastStart: null, checkedAt: 0,
+  ports: [], processes: [], lastStart: null, checkedAt: 0,
 });
 const disk = (id: string, zone: TrackedDisk['zone']): TrackedDisk => ({ id, name: id, nickname: id.slice(0, 1), symbol: 'disk', zone, usedBytes: 1, sizeBytes: 10, cloudyFromBytes: 8, stormyFromBytes: 9 });
 

@@ -95,6 +95,7 @@ export interface AppStatus {
   icon: boolean; // the service is a Mac app whose icon can be fetched from /api/apps/<id>/icon
   canStart: boolean;
   canQuit: boolean;
+  ports: number[]; // the port its check watches, and any its running processes listen on, lowest first
   processes: ProcessSummary[];
   lastStart: LastStart | null;
   checkedAt: number;
@@ -221,7 +222,7 @@ export type Health = 'none' | 'ok' | 'warning' | 'problem' | 'unknown';
 export interface StatusSummary {
   health: Health;
   headline: string; // "3 online · 1 unresponsive · 1 disk stormy"
-  services: Pick<AppStatus, 'id' | 'name' | 'symbol' | 'icon' | 'status' | 'detail'>[];
+  services: Pick<AppStatus, 'id' | 'name' | 'symbol' | 'icon' | 'ports' | 'status' | 'detail'>[];
   disks: TrackedDisk[];
   observeOnly: number; // services left out of the status
   disksError: string | null; // why the tracked drives are missing from `disks`, when they are

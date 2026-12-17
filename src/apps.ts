@@ -33,6 +33,19 @@ function summarize(p: Proc): ProcessSummary {
   };
 }
 
+// The port a check watches: a port check's own, or the one in an HTTP check's address (left out when the address
+// leaves it to the scheme).
+function checkPorts(check: App['check']): number[] {
+  if (check.type === 'port') return [check.port];
+  if (check.type === 'http') {
+    try {
+      const port = Number(new URL(check.url).port);
+      if (port) return [port];
+    } catch { /* an address that doesn't parse has no port to show */ }
+  }
+  return [];
+}
+
 class AppManager {
   store: ConfigStore;
   procs: ProcessTable;
@@ -106,6 +119,19 @@ class AppManager {
     return bundle ? this.icons.png(bundle) : null;
   }
 
+  // Every port the service uses: the one its check watches, and those its running processes listen on. Which ports
+  // are listening is a best effort (lsof may be slow or missing), so the check's port is what is left without it.
+  async portsOf(app: App, running: Proc[]): Promise<number[]> {
+    const ports = new Set(checkPorts(app.check));
+    if (running.length > 0) {
+      try {
+        const listening = await this.procs.listeningPorts();
+        for (const p of running) for (const port of listening.get(p.pid) ?? []) ports.add(port);
+      } catch { /* no listening ports known */ }
+    }
+    return [...ports].sort((a, b) => a - b);
+  }
+
   async statusOf(app: App): Promise<AppStatus> {
     const matcher = this.matcherFor(app);
     let procs: Proc[] = [];
@@ -122,7 +148,7 @@ class AppManager {
     if (procError && app.check.type === 'process') {
       return {
         id: app.id, name: app.name, description: app.description, symbol: app.symbol, observeOnly: app.observeOnly, status: 'unknown', detail: procError, icon: this.bundleOf(app, []) !== null,
-        canStart: false, canQuit: false, processes: [], lastStart: null, checkedAt: Date.now(),
+        canStart: false, canQuit: false, ports: checkPorts(app.check), processes: [], lastStart: null, checkedAt: Date.now(),
       };
     }
     const health = processHealth(procs);
@@ -156,6 +182,7 @@ class AppManager {
       icon: this.bundleOf(app, health.running) !== null,
       canStart: Boolean(app.start),
       canQuit: health.running.length > 0,
+      ports: await this.portsOf(app, health.running),
       processes: health.running.slice(0, 10).map(summarize),
       lastStart: st?.lastStart || null,
       checkedAt: Date.now(),

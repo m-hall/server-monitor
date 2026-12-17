@@ -156,6 +156,7 @@ test('start a stopped service and see it come online', async (t) => {
   });
   const list = (await get('/api/apps')).json.apps;
   assert.deepEqual(list.map((a: any) => [a.id, a.status, a.canStart, a.canQuit]), [['echo', 'offline', true, false], ['nostart', 'offline', false, false]]);
+  assert.deepEqual(list[0].ports, [appPort]); // the port its check watches, even while nothing listens on it
 
   assert.equal((await send('POST', '/api/apps/nostart/start', {})).status, 400);
   assert.equal((await send('POST', '/api/apps/missing/start', {})).status, 404);

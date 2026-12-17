@@ -486,9 +486,18 @@ function renderCounted(status: StatusSummary): void {
   for (const s of status.services) {
     const row = el('div', `counted-row ${s.status}`);
     row.title = `${s.name}: ${s.detail}`;
+    const head = el('div', 'counted-head');
     const picture = serviceIcon(s);
-    if (picture) row.append(picture);
-    row.append(el('div', 'name', s.name));
+    if (picture) head.append(picture);
+    head.append(el('div', 'name', s.name));
+    // The foot is the same height whatever is in it, so a service's tile is as tall as a drive's.
+    const foot = el('div', 'counted-foot');
+    if (s.ports.length) {
+      const ports = s.ports.map((p) => `:${p}`).join(' ');
+      foot.append(el('div', 'sub', ports));
+      row.title += ` (${s.ports.length === 1 ? 'port' : 'ports'} ${s.ports.join(', ')})`;
+    }
+    row.append(head, foot);
     tiles.push({ tier: TIER[s.status] ?? 2, disk: false, label: s.name, row });
   }
   for (const d of status.disks) {
@@ -500,11 +509,11 @@ function renderCounted(status: StatusSummary): void {
     row.title = `${d.name} (drive): ${used}`;
     const head = el('div', 'counted-head');
     head.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
-    row.append(head);
+    const foot = el('div', 'counted-foot');
     if (d.usedBytes !== null && d.sizeBytes > 0) {
-      row.classList.add('with-bar');
-      row.append(zoneBar(d.usedBytes, d.sizeBytes, d.cloudyFromBytes, d.stormyFromBytes, `${used}: ${zone}`));
+      foot.append(zoneBar(d.usedBytes, d.sizeBytes, d.cloudyFromBytes, d.stormyFromBytes, `${used}: ${zone}`));
     }
+    row.append(head, foot);
     tiles.push({ tier: TIER[zone], disk: true, label: d.nickname, row });
   }
   // By tier, then services before drives, then by what's shown.
