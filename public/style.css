@@ -234,5 +234,10 @@ a.back { color: var(--muted); font-size: 0.9rem; }
 }
 .counted-row .app-icon { width: 20px; height: 20px; }
 .counted-row .name { min-width: 0; font-size: 0.9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counted-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+/* A drive's tile has the zone bar under its name. */
+.counted-row.with-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+.counted-row .zones { height: 6px; border-radius: 3px; }
+.counted-row .zonebar .marker { top: -3px; height: 12px; }
 .counted-notes { display: grid; gap: 4px; margin-top: 8px; }
 .counted-notes:empty { display: none; }

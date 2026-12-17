@@ -498,7 +498,13 @@ function renderCounted(status: StatusSummary): void {
       ? 'use not known'
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
     row.title = `${d.name} (drive): ${used}`;
-    row.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
+    const head = el('div', 'counted-head');
+    head.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
+    row.append(head);
+    if (d.usedBytes !== null && d.sizeBytes > 0) {
+      row.classList.add('with-bar');
+      row.append(zoneBar(d.usedBytes, d.sizeBytes, d.cloudyFromBytes, d.stormyFromBytes, `${used}: ${zone}`));
+    }
     tiles.push({ tier: TIER[zone], disk: true, label: d.nickname, row });
   }
   // By tier, then services before drives, then by what's shown.
@@ -816,6 +822,25 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
 
 const ZONES = { sunny: '\u2600\uFE0F Sunny', cloudy: '\u2601\uFE0F Cloudy', stormy: '\u26C8\uFE0F Stormy' } as const;
 
+// The three zones side by side as a bar, with a marker where the drive's use is.
+function zoneBar(usedBytes: number, sizeBytes: number, cloudyFromBytes: number, stormyFromBytes: number, label: string): HTMLDivElement {
+  const clamp = (bytes: number) => Math.min(100, Math.max(0, (bytes / sizeBytes) * 100));
+  const [cloudy, stormy] = [clamp(cloudyFromBytes), clamp(stormyFromBytes)];
+  const zones = el('div', 'zones');
+  for (const [name, width] of [['sunny', cloudy], ['cloudy', stormy - cloudy], ['stormy', 100 - stormy]] as const) {
+    const segment = el('span', name);
+    segment.style.width = `${width}%`; // set from script: the page's content security policy forbids style attributes
+    zones.append(segment);
+  }
+  const marker = el('span', 'marker');
+  marker.style.left = `${clamp(usedBytes)}%`;
+  const bar = el('div', 'zonebar');
+  bar.setAttribute('role', 'img');
+  bar.setAttribute('aria-label', label);
+  bar.append(zones, marker);
+  return bar;
+}
+
 // How full the drive is, and which of its three zones that is: sunny up to the cloudy level, cloudy up to the stormy
 // level, and stormy from there to full.
 function spaceSummary(drive: DiskDriveStatus): HTMLDivElement {
@@ -834,20 +859,7 @@ function spaceSummary(drive: DiskDriveStatus): HTMLDivElement {
   line.append(el('span', 'sub', `${levels}${drive.customLimits ? '' : ' \u00b7 default limits'}`));
   box.append(line);
 
-  const clamp = (bytes: number) => Math.min(100, Math.max(0, (bytes / sizeBytes) * 100));
-  const [cloudy, stormy] = [clamp(drive.cloudyFromBytes), clamp(drive.stormyFromBytes)];
-  const zones = el('div', 'zones');
-  for (const [name, width] of [['sunny', cloudy], ['cloudy', stormy - cloudy], ['stormy', 100 - stormy]] as const) {
-    const segment = el('span', name);
-    segment.style.width = `${width}%`; // set from script: the page's content security policy forbids style attributes
-    zones.append(segment);
-  }
-  const marker = el('span', 'marker');
-  marker.style.left = `${clamp(usedBytes)}%`;
-  const bar = el('div', 'zonebar');
-  bar.setAttribute('role', 'img');
-  bar.setAttribute('aria-label', `${formatBytes(usedBytes)} used of ${formatBytes(sizeBytes)}: ${zone}`);
-  bar.append(zones, marker);
+  const bar = zoneBar(usedBytes, sizeBytes, drive.cloudyFromBytes, drive.stormyFromBytes, `${formatBytes(usedBytes)} used of ${formatBytes(sizeBytes)}: ${zone}`);
   box.append(bar);
   if (drive.usedUnknown) {
     box.append(el('div', 'sub', `Leaves out ${drive.usedUnknown} volume${drive.usedUnknown === 1 ? '' : 's'} that ${drive.usedUnknown === 1 ? 'is' : 'are'} not mounted, so ${drive.usedUnknown === 1 ? 'its' : 'their'} use is not known.`));

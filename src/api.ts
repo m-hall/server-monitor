@@ -179,6 +179,8 @@ export interface TrackedDisk {
   zone: SpaceZone | null; // null when its use is not known
   usedBytes: number | null;
   sizeBytes: number;
+  cloudyFromBytes: number; // the limits worked out for this drive's size
+  stormyFromBytes: number;
 }
 
 // How the machine itself is doing, as the dashboard's first tab shows it. Percentages are of the whole machine (all its
