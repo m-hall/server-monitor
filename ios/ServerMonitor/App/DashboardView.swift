@@ -314,10 +314,13 @@ private struct CountedTile: View {
 
     var body: some View {
         Button { showing = true } label: {
-            HStack(spacing: 8) {
-                icon
-                Text(tile.label).font(.subheadline).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: 0)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    icon
+                    Text(tile.label).font(.subheadline).lineLimit(1).truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                zoneBar
             }
             .foregroundStyle(.primary)
             .statusCard(color, pulsing: pulsing, padding: EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10))
@@ -330,6 +333,15 @@ private struct CountedTile: View {
                 Text(tile.title).font(.headline)
                 Text(tile.detail).font(.subheadline).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// A drive's tile has its zone bar under its name, once the server has said where the zones start.
+    @ViewBuilder
+    private var zoneBar: some View {
+        if case .drive(let disk) = tile.source, let used = disk.usedBytes, disk.sizeBytes > 0,
+           let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
+            ZoneBar(usedBytes: used, sizeBytes: disk.sizeBytes, cloudyFromBytes: cloudy, stormyFromBytes: stormy, zone: disk.zone, compact: true)
         }
     }
 

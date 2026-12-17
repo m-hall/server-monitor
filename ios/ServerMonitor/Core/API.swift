@@ -383,6 +383,8 @@ struct TrackedDisk: Codable, Equatable, Identifiable, Sendable {
     var zone: SpaceZone?   // nil when the drive's use is not known
     var usedBytes: Int64?
     var sizeBytes: Int64
+    var cloudyFromBytes: Double? = nil   // the limits worked out for this drive's size; missing from an older server
+    var stormyFromBytes: Double? = nil
 
     var label: String { nickname ?? Format.defaultNickname(name) }
     var symbolChoice: SymbolChoice { Symbols.forDisk(symbol) }

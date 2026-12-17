@@ -297,17 +297,39 @@ struct Badge: View {
     }
 }
 
-/// How full a drive is: the three zones as one bar, with a marker where the drive is now.
+/// How full a drive is: the three zones as one bar, with a marker where the drive is now. `compact` is the thinner bar a
+/// dashboard tile has.
 struct ZoneBar: View {
-    var drive: DiskDriveStatus
+    var usedBytes: Int64?
+    var sizeBytes: Int64
+    var cloudyFromBytes: Double
+    var stormyFromBytes: Double
+    var zone: SpaceZone?
+    var compact = false
+
+    init(drive: DiskDriveStatus) {
+        self.init(usedBytes: drive.usedBytes, sizeBytes: drive.sizeBytes, cloudyFromBytes: drive.cloudyFromBytes,
+                  stormyFromBytes: drive.stormyFromBytes, zone: drive.zone)
+    }
+
+    init(usedBytes: Int64?, sizeBytes: Int64, cloudyFromBytes: Double, stormyFromBytes: Double, zone: SpaceZone?, compact: Bool = false) {
+        self.usedBytes = usedBytes
+        self.sizeBytes = sizeBytes
+        self.cloudyFromBytes = cloudyFromBytes
+        self.stormyFromBytes = stormyFromBytes
+        self.zone = zone
+        self.compact = compact
+    }
 
     var body: some View {
+        let barHeight: CGFloat = compact ? 6 : 10
+        let markerHeight: CGFloat = compact ? 12 : 16
         GeometryReader { geometry in
-            let size = Double(drive.sizeBytes)
+            let size = Double(sizeBytes)
             let clamp = { (bytes: Double) in size > 0 ? min(1, max(0, bytes / size)) : 0 }
-            let cloudy = clamp(drive.cloudyFromBytes)
-            let stormy = clamp(drive.stormyFromBytes)
-            let used = clamp(Double(drive.usedBytes ?? 0))
+            let cloudy = clamp(cloudyFromBytes)
+            let stormy = clamp(stormyFromBytes)
+            let used = clamp(Double(usedBytes ?? 0))
             let width = geometry.size.width
             ZStack(alignment: .leading) {
                 HStack(spacing: 0) {
@@ -315,19 +337,19 @@ struct ZoneBar: View {
                     Rectangle().fill(Color.starting.opacity(0.4)).frame(width: width * max(0, stormy - cloudy))
                     Rectangle().fill(Color.offline.opacity(0.4)).frame(width: width * max(0, 1 - stormy))
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 5))
-                .frame(height: 10)
+                .clipShape(RoundedRectangle(cornerRadius: barHeight / 2))
+                .frame(height: barHeight)
                 RoundedRectangle(cornerRadius: 2)
                     .fill(Color.primary)
-                    .frame(width: 4, height: 16)
+                    .frame(width: 4, height: markerHeight)
                     .offset(x: min(max(0, width * used - 2), width - 4))
             }
             .frame(maxHeight: .infinity)
         }
-        .frame(height: 18)
+        .frame(height: markerHeight + 2)
         .accessibilityElement()
         .accessibilityLabel("Space used")
-        .accessibilityValue(drive.usedBytes.map { "\(Format.used($0, of: drive.sizeBytes)), \(drive.zone?.rawValue ?? "")" } ?? "not known")
+        .accessibilityValue(usedBytes.map { "\(Format.used($0, of: sizeBytes)), \(zone?.rawValue ?? "")" } ?? "not known")
     }
 }
 

@@ -251,6 +251,8 @@ let tiled = Summary.tiles(for: StatusSummary(
 check(tiled.map(\.label) == ["c", "storm", "a9", "a10", "cloud", "u", "who", "b", "sunny"], "tiles: the worst first, then services before drives, then by name (numbers in order)")
 check(tiled.map(\.id).count == Set(tiled.map(\.id)).count, "tiles: a service and a drive with the same name are two tiles")
 check(tiled.first?.state == "offline" && tiled[1].state == "stormy" && tiled.first?.detail == "", "tiles: say their state in a word")
+check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":400,"sizeBytes":1000,"cloudyFromBytes":800,"stormyFromBytes":950}"#).map { $0.cloudyFromBytes == 800 && $0.stormyFromBytes == 950 } == true, "tiles: a drive in the status says where its zones start")
+check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":1,"sizeBytes":10}"#)?.cloudyFromBytes == nil, "tiles: and a drive from an older server does not")
 check(StatusTile(source: .drive(TrackedDisk(id: "k", name: "Backup", nickname: "bk", zone: .sunny, usedBytes: 400, sizeBytes: 1000))).detail == "400 bytes used of 1.0 KB (40%)"
       && StatusTile(source: .drive(statusTile(disk: "x", nil))).detail == "use not known", "tiles: a drive's tile says how full it is, when that is known")
 
