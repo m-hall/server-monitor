@@ -255,6 +255,9 @@ check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedB
 check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":1,"sizeBytes":10}"#)?.cloudyFromBytes == nil, "tiles: and a drive from an older server does not")
 check(StatusTile(source: .drive(TrackedDisk(id: "k", name: "Backup", nickname: "bk", zone: .sunny, usedBytes: 400, sizeBytes: 1000))).detail == "400 bytes used of 1.0 KB (40%)"
       && StatusTile(source: .drive(statusTile(disk: "x", nil))).detail == "use not known", "tiles: a drive's tile says how full it is, when that is known")
+check(decode(StatusService.self, #"{"id":"w","name":"W","status":"online","detail":"","ports":[3000,8080]}"#)?.portsLabel == ":3000 :8080", "tiles: a service in the status says its ports")
+check(decode(StatusService.self, #"{"id":"w","name":"W","status":"online","detail":""}"#)?.portsLabel == nil
+      && decode(StatusService.self, #"{"id":"w","name":"W","status":"online","detail":"","ports":[]}"#)?.portsLabel == nil, "tiles: and one without ports, or from an older server, shows none")
 
 // MARK: - Health
 

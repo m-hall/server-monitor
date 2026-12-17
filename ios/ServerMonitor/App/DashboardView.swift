@@ -321,7 +321,7 @@ private struct CountedTile: View {
                     Spacer(minLength: 0)
                 }
                 .frame(minHeight: 20) // the icon's height, so a tile without one is as tall
-                zoneBar
+                foot
             }
             .foregroundStyle(.primary)
             .statusCard(color, pulsing: pulsing, padding: EdgeInsets(top: 7, leading: 10, bottom: 7, trailing: 10))
@@ -337,15 +337,24 @@ private struct CountedTile: View {
         }
     }
 
-    /// A drive's tile has its zone bar under its name, once the server has said where the zones start. Every other tile
-    /// keeps the room the bar takes, so the tiles are all one size.
+    /// Under the name: a drive's zone bar (once the server has said where the zones start) or a service's ports. Every tile
+    /// keeps the same room for it, empty or not, so the tiles are all one size.
     @ViewBuilder
-    private var zoneBar: some View {
-        if case .drive(let disk) = tile.source, let used = disk.usedBytes, disk.sizeBytes > 0,
-           let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
-            ZoneBar(usedBytes: used, sizeBytes: disk.sizeBytes, cloudyFromBytes: cloudy, stormyFromBytes: stormy, zone: disk.zone, compact: true)
-        } else {
-            Color.clear.frame(height: ZoneBar.compactHeight)
+    private var foot: some View {
+        switch tile.source {
+        case .drive(let disk):
+            if let used = disk.usedBytes, disk.sizeBytes > 0, let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
+                ZoneBar(usedBytes: used, sizeBytes: disk.sizeBytes, cloudyFromBytes: cloudy, stormyFromBytes: stormy, zone: disk.zone, compact: true)
+            } else {
+                Color.clear.frame(height: ZoneBar.compactHeight)
+            }
+        case .service(let service):
+            if let ports = service.portsLabel {
+                Text(ports).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, minHeight: ZoneBar.compactHeight, alignment: .leading)
+            } else {
+                Color.clear.frame(height: ZoneBar.compactHeight)
+            }
         }
     }
 

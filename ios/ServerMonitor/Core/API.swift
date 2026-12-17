@@ -395,10 +395,17 @@ struct StatusService: Codable, Equatable, Identifiable, Sendable {
     var name: String
     var symbol: String? = nil
     var icon: Bool? = nil
+    var ports: [Int]? = nil     // the ports its check watches and its processes listen on, lowest first; missing from an older server
     var status: ServiceStatus
     var detail: String
 
     var hasAppIcon: Bool { icon ?? false }
+
+    /// The ports as a subtitle (":3000 :8080"), or nil when the service has none to show.
+    var portsLabel: String? {
+        guard let ports, !ports.isEmpty else { return nil }
+        return ports.map { ":\($0)" }.joined(separator: " ")
+    }
 }
 
 /// Everything that counts toward how the server is doing overall (the same rule as the Mac's menu bar icon), worked out by
