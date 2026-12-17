@@ -307,6 +307,9 @@ struct ZoneBar: View {
     var zone: SpaceZone?
     var compact = false
 
+    /// How tall the thinner bar is, for a tile that keeps room for one it doesn't have.
+    static let compactHeight: CGFloat = 14
+
     init(drive: DiskDriveStatus) {
         self.init(usedBytes: drive.usedBytes, sizeBytes: drive.sizeBytes, cloudyFromBytes: drive.cloudyFromBytes,
                   stormyFromBytes: drive.stormyFromBytes, zone: drive.zone)
@@ -323,7 +326,7 @@ struct ZoneBar: View {
 
     var body: some View {
         let barHeight: CGFloat = compact ? 6 : 10
-        let markerHeight: CGFloat = compact ? 12 : 16
+        let markerHeight: CGFloat = compact ? Self.compactHeight - 2 : 16
         GeometryReader { geometry in
             let size = Double(sizeBytes)
             let clamp = { (bytes: Double) in size > 0 ? min(1, max(0, bytes / size)) : 0 }

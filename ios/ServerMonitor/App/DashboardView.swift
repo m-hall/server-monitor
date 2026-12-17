@@ -320,6 +320,7 @@ private struct CountedTile: View {
                     Text(tile.label).font(.subheadline).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
                 }
+                .frame(minHeight: 20) // the icon's height, so a tile without one is as tall
                 zoneBar
             }
             .foregroundStyle(.primary)
@@ -336,12 +337,15 @@ private struct CountedTile: View {
         }
     }
 
-    /// A drive's tile has its zone bar under its name, once the server has said where the zones start.
+    /// A drive's tile has its zone bar under its name, once the server has said where the zones start. Every other tile
+    /// keeps the room the bar takes, so the tiles are all one size.
     @ViewBuilder
     private var zoneBar: some View {
         if case .drive(let disk) = tile.source, let used = disk.usedBytes, disk.sizeBytes > 0,
            let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
             ZoneBar(usedBytes: used, sizeBytes: disk.sizeBytes, cloudyFromBytes: cloudy, stormyFromBytes: stormy, zone: disk.zone, compact: true)
+        } else {
+            Color.clear.frame(height: ZoneBar.compactHeight)
         }
     }
 
