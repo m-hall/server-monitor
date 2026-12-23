@@ -44,6 +44,7 @@ export interface Config {
   polling: Polling;
   diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
   trackedDisks: Set<string>; // drive keys: these are shown in the menu bar, and count toward the colour of its icon
+  stormyIfDisconnected: Set<string>; // drive keys: when one of these is tracked and unplugged, it stays listed as it was last read, and is stormy
   diskNicknames: Map<string, string>; // by drive key; a drive not in here has the default nickname
   diskSymbols: Map<string, string>; // by drive key; a drive not in here has the symbol that goes with what it is
 }
@@ -226,9 +227,9 @@ function validateDiskLimits(raw: Raw | null | undefined, where = 'diskLimits'): 
   return out;
 }
 
-function validateTrackedDisks(raw: unknown): Set<string> {
+function validateTrackedDisks(raw: unknown, name = 'trackedDisks'): Set<string> {
   if (raw === undefined || raw === null) return new Set();
-  if (!Array.isArray(raw)) fail('trackedDisks must be a list of drives');
+  if (!Array.isArray(raw)) fail(`${name} must be a list of drives`);
   return new Set(raw.map((key) => validateKey(key)));
 }
 
@@ -314,6 +315,7 @@ function normalize(raw: Raw, baseDir = ROOT): Config {
     polling: validatePolling(raw.polling),
     diskLimits: validateDiskLimits(raw.diskLimits),
     trackedDisks: validateTrackedDisks(raw.trackedDisks),
+    stormyIfDisconnected: validateTrackedDisks(raw.stormyIfDisconnected, 'stormyIfDisconnected'),
     diskNicknames: validateDiskNicknames(raw.diskNicknames),
     diskSymbols: validateDiskSymbols(raw.diskSymbols),
   };
@@ -376,6 +378,16 @@ class ConfigStore {
     return this.config.trackedDisks.has(key);
   }
 
+  // Whether the drive is set to stay listed (and be stormy) when it is unplugged. That only counts while it is tracked.
+  isStormyIfDisconnected(key: string): boolean {
+    return this.config.stormyIfDisconnected.has(key);
+  }
+
+  // The drives to keep listed, as they were last read, when they are unplugged: tracked, and set to be stormy then.
+  keptWhenDisconnected(): Set<string> {
+    return new Set([...this.config.stormyIfDisconnected].filter((key) => this.config.trackedDisks.has(key)));
+  }
+
   // The nickname chosen for a drive, or null if none was (see defaultNickname).
   diskNickname(key: string): string | null {
     return this.config.diskNicknames.get(key) ?? null;
@@ -387,15 +399,17 @@ class ConfigStore {
   }
 
   // Sets what is kept for one drive, in one write: its limits (`null`: back to the defaults), whether it is tracked in
-  // the menu bar, and its nickname and symbol (`undefined`: leave it as it is; blank or `null`: back to the default). `driveBytes`:
-  // see validateLimits().
+  // the menu bar, whether it is stormy when unplugged, and its nickname and symbol (`undefined`: leave it as it is; blank
+  // or `null`: back to the default). `driveBytes`: see validateLimits().
   setDisk(
     key: unknown,
-    { limits: input, tracked, nickname: nicknameInput, symbol: symbolInput }: { limits: Raw | null; tracked: unknown; nickname?: unknown; symbol?: unknown },
+    { limits: input, tracked, stormyIfDisconnected: stormyInput, nickname: nicknameInput, symbol: symbolInput }: { limits: Raw | null; tracked: unknown; stormyIfDisconnected?: unknown; nickname?: unknown; symbol?: unknown },
     driveBytes: number | null = null,
-  ): { limits: DiskLimits | null; tracked: boolean; nickname: string | null; symbol: string | null } {
+  ): { limits: DiskLimits | null; tracked: boolean; stormyIfDisconnected: boolean; nickname: string | null; symbol: string | null } {
     const name = validateKey(key);
     if (typeof tracked !== 'boolean') fail('"tracked" must be true or false');
+    if (stormyInput !== undefined && typeof stormyInput !== 'boolean') fail('"stormyIfDisconnected" must be true or false');
+    const stormyIfDisconnected = stormyInput ?? this.isStormyIfDisconnected(name);
     const limits = input === null ? null : validateLimits(input, 'limits', driveBytes);
     const nickname = nicknameInput === undefined ? this.diskNickname(name) : validateNickname(nicknameInput, 'nickname');
     const symbol = symbolInput === undefined ? this.diskSymbol(name) : validateDiskSymbol(symbolInput, 'symbol');
@@ -405,21 +419,25 @@ class ConfigStore {
     const allTracked = new Set(this.config.trackedDisks);
     if (tracked) allTracked.add(name);
     else allTracked.delete(name);
+    const allStormy = new Set(this.config.stormyIfDisconnected);
+    if (stormyIfDisconnected) allStormy.add(name);
+    else allStormy.delete(name);
     const allNicknames = new Map(this.config.diskNicknames);
     if (nickname) allNicknames.set(name, nickname);
     else allNicknames.delete(name);
     const allSymbols = new Map(this.config.diskSymbols);
     if (symbol) allSymbols.set(name, symbol);
     else allSymbols.delete(name);
-    const { diskLimits: _limits, trackedDisks: _tracked, diskNicknames: _nicknames, diskSymbols: _symbols, ...rest } = this.raw;
+    const { diskLimits: _limits, trackedDisks: _tracked, stormyIfDisconnected: _stormy, diskNicknames: _nicknames, diskSymbols: _symbols, ...rest } = this.raw;
     this.write({
       ...rest,
       ...(allLimits.size ? { diskLimits: Object.fromEntries(allLimits) } : {}),
       ...(allTracked.size ? { trackedDisks: [...allTracked] } : {}),
+      ...(allStormy.size ? { stormyIfDisconnected: [...allStormy] } : {}),
       ...(allNicknames.size ? { diskNicknames: Object.fromEntries(allNicknames) } : {}),
       ...(allSymbols.size ? { diskSymbols: Object.fromEntries(allSymbols) } : {}),
     });
-    return { limits, tracked, nickname, symbol };
+    return { limits, tracked, stormyIfDisconnected, nickname, symbol };
   }
 
   // Validates the full candidate config first; nothing changes on disk or in memory if it is invalid.

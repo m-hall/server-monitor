@@ -411,7 +411,7 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.equal(store.isTracked(key), false); // drives are not tracked until you say so
 
     const limits = { cloudy: { percent: 60 }, stormy: { bytes: 900e9 } };
-    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true, nickname: null, symbol: null });
+    assert.deepEqual(store.setDisk(key, { limits, tracked: true }), { limits, tracked: true, stormyIfDisconnected: false, nickname: null, symbol: null });
     assert.deepEqual(store.diskLimits(key), limits);
     assert.equal(store.isTracked(key), true);
     assert.deepEqual(stored().diskLimits, { [key]: limits });
@@ -429,6 +429,21 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.equal(store.isTracked(key), false);
     assert.equal('trackedDisks' in stored(), false);
     assert.deepEqual(store.diskLimits(key), limits);
+
+    // staying listed (and stormy) when unplugged is its own setting too; leaving it out of a save leaves it as it was
+    assert.equal(store.isStormyIfDisconnected(key), false);
+    assert.equal(store.setDisk(key, { limits, tracked: true, stormyIfDisconnected: true }).stormyIfDisconnected, true);
+    assert.deepEqual(stored().stormyIfDisconnected, [key]);
+    assert.deepEqual([...store.keptWhenDisconnected()], [key]);
+    store.setDisk(key, { limits, tracked: true });
+    assert.equal(store.isStormyIfDisconnected(key), true);
+    assert.equal(new ConfigStore(file).isStormyIfDisconnected(key), true); // survives a restart
+    store.setDisk(key, { limits, tracked: false }); // it only counts while the drive is tracked
+    assert.equal(store.isStormyIfDisconnected(key), true);
+    assert.deepEqual([...store.keptWhenDisconnected()], []);
+    assert.throws(() => store.setDisk(key, { limits, tracked: true, stormyIfDisconnected: 'yes' }), /true or false/);
+    store.setDisk(key, { limits, tracked: false, stormyIfDisconnected: false });
+    assert.equal('stormyIfDisconnected' in stored(), false);
 
     for (const [bad, message] of [
       [{ cloudy: { percent: 0 }, stormy: { percent: 90 } }, /cloudy.percent/],
@@ -474,6 +489,7 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.throws(() => normalize({ apps: [], diskLimits: { x: { cloudy: { percent: 9 }, stormy: { percent: 5 } } } }), /higher/);
     assert.throws(() => normalize({ apps: [], trackedDisks: 'disk0' }), /list of drives/);
     assert.throws(() => normalize({ apps: [], trackedDisks: [''] }), /drive key/);
+    assert.throws(() => normalize({ apps: [], stormyIfDisconnected: 'disk0' }), /stormyIfDisconnected must be a list/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

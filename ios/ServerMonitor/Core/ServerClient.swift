@@ -239,6 +239,7 @@ actor ServerClient {
         var key: String
         var limits: DiskLimits?
         var tracked: Bool
+        var stormyIfDisconnected: Bool?
         var nickname: String
         var symbol: String
 
@@ -248,11 +249,12 @@ actor ServerClient {
             try c.encode(key, forKey: .key)
             if let limits { try c.encode(limits, forKey: .limits) } else { try c.encodeNil(forKey: .limits) }
             try c.encode(tracked, forKey: .tracked)
+            if let stormyIfDisconnected { try c.encode(stormyIfDisconnected, forKey: .stormyIfDisconnected) }
             try c.encode(nickname, forKey: .nickname)
             try c.encode(symbol, forKey: .symbol)
         }
 
-        private enum CodingKeys: String, CodingKey { case key, limits, tracked, nickname, symbol }
+        private enum CodingKeys: String, CodingKey { case key, limits, tracked, stormyIfDisconnected, nickname, symbol }
     }
 
     private struct InstallBody: Encodable { var version: String }
@@ -308,10 +310,10 @@ actor ServerClient {
         try await call("PUT", "/api/config/polling", body: PollingBody(polling: polling), as: PollingResponse.self).polling
     }
 
-    /// Sets a drive's limits (nil: back to the defaults), whether it is tracked, and its nickname and symbol (blank: back
-    /// to the defaults), in one write.
-    func setDisk(key: String, limits: DiskLimits?, tracked: Bool, nickname: String = "", symbol: String = "") async throws {
-        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked, nickname: nickname, symbol: symbol),
+    /// Sets a drive's limits (nil: back to the defaults), whether it is tracked, whether it stays listed and stormy when it is
+    /// unplugged (nil: as it was), and its nickname and symbol (blank: back to the defaults), in one write.
+    func setDisk(key: String, limits: DiskLimits?, tracked: Bool, stormyIfDisconnected: Bool? = nil, nickname: String = "", symbol: String = "") async throws {
+        _ = try await call("PUT", "/api/config/disk", body: DiskBody(key: key, limits: limits, tracked: tracked, stormyIfDisconnected: stormyIfDisconnected, nickname: nickname, symbol: symbol),
                            as: DiskSettingResponse.self)
     }
 

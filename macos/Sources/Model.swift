@@ -16,6 +16,9 @@ struct Disk: Decodable, Equatable {
     let zone: String?        // sunny | cloudy | stormy; nil when how much of it is used isn't known
     let usedBytes: Int64?
     let sizeBytes: Int64
+    var disconnected: Bool? = nil   // unplugged: the rest is what was read from it when it last was, and the zone is stormy (nil from an older server)
+
+    var isDisconnected: Bool { disconnected ?? false }
 }
 
 struct StatusResponse: Decodable, Equatable {
@@ -95,11 +98,13 @@ enum Summary {
     }
 
     /// "823.7 GB used of 2.0 TB (41%)", counted in thousands as Finder does.
+    /// An unplugged drive says so, and that what it says of its use was true when it was last read.
     static func diskDetail(_ disk: Disk) -> String {
         let size = ByteCountFormatter.string(fromByteCount: disk.sizeBytes, countStyle: .decimal)
-        guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return "\(size), how much is used isn't known" }
+        guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return disk.isDisconnected ? "Disconnected" : "\(size), how much is used isn't known" }
         let percent = Int((Double(used) / Double(disk.sizeBytes) * 100).rounded())
-        return "\(ByteCountFormatter.string(fromByteCount: used, countStyle: .decimal)) used of \(size) (\(percent)%)"
+        let detail = "\(ByteCountFormatter.string(fromByteCount: used, countStyle: .decimal)) used of \(size) (\(percent)%)"
+        return disk.isDisconnected ? "Disconnected; \(detail) when last read" : detail
     }
 
     static func dashboardURL(port: Int?) -> URL {

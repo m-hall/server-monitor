@@ -62,11 +62,12 @@ export async function trackedDisks(store: ConfigStore, disks: DiskTable): Promis
       new Promise<null>((resolve) => { timer = setTimeout(resolve, DISKS_WAIT_MS, null); }),
     ]);
     if (drives === null) return { disks: [], error: 'The drives are still being read.' };
+    const gone = disks.remember(drives, store.keptWhenDisconnected()); // unplugged, but to be shown as they were
     return {
-      disks: drives
-        .filter((d) => store.isTracked(d.key))
-        .map((d) => describeDrive(d, store.diskLimits(d.key), true, store.diskNickname(d.key), store.diskSymbol(d.key)))
-        .map((d) => ({ id: d.key, name: d.name, nickname: d.nickname, symbol: d.symbol ?? d.autoSymbol, zone: d.zone, usedBytes: d.usedBytes, sizeBytes: d.sizeBytes, cloudyFromBytes: d.cloudyFromBytes, stormyFromBytes: d.stormyFromBytes })),
+      disks: [...drives.map((d) => [d, false] as const), ...gone.map((d) => [d, true] as const)]
+        .filter(([d]) => store.isTracked(d.key))
+        .map(([d, disconnected]) => describeDrive(d, store.diskLimits(d.key), true, store.diskNickname(d.key), store.diskSymbol(d.key), store.isStormyIfDisconnected(d.key), disconnected))
+        .map((d) => ({ id: d.key, name: d.name, nickname: d.nickname, symbol: d.symbol ?? d.autoSymbol, zone: d.zone, disconnected: d.disconnected, usedBytes: d.usedBytes, sizeBytes: d.sizeBytes, cloudyFromBytes: d.cloudyFromBytes, stormyFromBytes: d.stormyFromBytes })),
       error: null,
     };
   } catch (err) {

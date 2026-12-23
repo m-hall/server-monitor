@@ -221,6 +221,7 @@ struct LimitsDraft: Equatable {
     var cloudy: LevelDraft
     var stormy: LevelDraft
     var tracked: Bool
+    var stormyIfDisconnected: Bool
     var nickname: String
     /// The id of the symbol chosen for the drive, or blank for the one that goes with what it is.
     var symbol: String
@@ -229,6 +230,7 @@ struct LimitsDraft: Equatable {
         cloudy = LevelDraft(level: drive.limits.cloudy)
         stormy = LevelDraft(level: drive.limits.stormy)
         tracked = drive.tracked
+        stormyIfDisconnected = drive.keepsWhenDisconnected
         nickname = drive.customNickname == true ? (drive.nickname ?? "") : ""
         symbol = drive.symbol ?? ""
     }

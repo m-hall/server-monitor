@@ -506,11 +506,13 @@ function renderCounted(status: StatusSummary): void {
     const used = d.usedBytes === null || d.sizeBytes === 0
       ? 'use not known'
       : `${formatBytes(d.usedBytes)} used of ${formatBytes(d.sizeBytes)} (${pct((d.usedBytes / d.sizeBytes) * 100)})`;
-    row.title = `${d.name} (drive): ${used}`;
+    row.title = d.disconnected ? `${d.name} (drive): disconnected; ${used} when it was last read` : `${d.name} (drive): ${used}`;
     const head = el('div', 'counted-head');
     head.append(diskIcon(d.symbol), el('div', 'name', d.nickname));
     const foot = el('div', 'counted-foot');
-    if (d.usedBytes !== null && d.sizeBytes > 0) {
+    if (d.disconnected) {
+      foot.append(el('div', 'sub', 'disconnected')); // what the tile's colour and bar say is the last that was read from it
+    } else if (d.usedBytes !== null && d.sizeBytes > 0) {
       foot.append(zoneBar(d.usedBytes, d.sizeBytes, d.cloudyFromBytes, d.stormyFromBytes, `${used}: ${zone}`));
     }
     row.append(head, foot);
@@ -782,12 +784,19 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
     title.append(' ', badge);
     if (status && status !== 'Online') title.append(' ', el('span', 'badge', status));
   }
+  if (drive.disconnected) {
+    const badge = el('span', 'badge', 'disconnected');
+    badge.title = `Not connected. What is shown is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}, and it counts as stormy until it is plugged in again.`;
+    title.append(' ', badge);
+  }
   if (drive.tracked) {
     const badge = el('span', 'badge', 'menu bar');
     badge.title = 'Tracked: listed in the menu bar menu, and counted in the colour of its icon';
     title.append(' ', badge);
   }
-  const refresh = iconButton('refresh', `Refresh: read this disk again (the list is otherwise remembered for an hour)\nChecked ${new Date(drive.checkedAt).toLocaleTimeString()}`, '', () => refreshDisk(drive, refresh));
+  const refresh = iconButton('refresh', drive.disconnected
+    ? `Refresh: look for this disk again\nLast seen ${new Date(drive.checkedAt).toLocaleString()}`
+    : `Refresh: read this disk again (the list is otherwise remembered for an hour)\nChecked ${new Date(drive.checkedAt).toLocaleTimeString()}`, '', () => refreshDisk(drive, refresh));
   head.append(diskIcon(drive.symbol ?? drive.autoSymbol));
   if (!drive.customNickname) {
     const nickname = el('span', 'nickname', drive.nickname);
@@ -797,7 +806,9 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   head.append(title, el('div', 'sub', formatBytes(drive.sizeBytes)));
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
-  card.append(head, spaceSummary(drive));
+  card.append(head);
+  if (drive.disconnected) card.append(el('div', 'sub failed', `Disconnected. This is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}; it counts as stormy until it is plugged in again.`));
+  card.append(spaceSummary(drive));
   // The line at the card's foot: a note about the volumes on the left, and on the right a nicknamed drive's own name and,
   // last, the drive's id.
   const foot = (note: string): void => {
@@ -945,7 +956,7 @@ function volumeRow(drive: DiskDriveStatus, v: DiskVolume): HTMLTableRowElement {
   const tr = el('tr');
   const name = el('td', '', v.name);
   name.append(el('span', 'cmd', v.kind));
-  const status = el('td', v.mounted ? 'mounted' : 'unmounted', v.mounted ? 'Mounted' : 'Not mounted');
+  const status = el('td', v.mounted ? 'mounted' : 'unmounted', drive.disconnected ? 'Disconnected' : v.mounted ? 'Mounted' : 'Not mounted');
   const mountPoint = el('td', 'mono', v.mountPoint ?? '—');
   const usage = el('td', 'num');
   if (v.usedBytes === null) {
@@ -968,7 +979,9 @@ function volumeRow(drive: DiskDriveStatus, v: DiskVolume): HTMLTableRowElement {
   const size = el('td', 'num', v.sizeBytes > 0 ? formatBytes(v.sizeBytes) : '—');
   if (v.shared) size.title = 'Shared with the other volumes in this APFS container';
   const actions = el('td', 'row-actions');
-  if (!v.mounted) {
+  if (drive.disconnected) {
+    // nothing to mount: it is not here
+  } else if (!v.mounted) {
     const mount = button('Mount', 'small', () => setMounted(drive, v, true, mount));
     actions.append(mount);
   } else if (v.canUnmount) {
@@ -1001,6 +1014,7 @@ const limitsForm = () => $<HTMLFormElement>('limits-form').elements as unknown a
   stormyValue: HTMLInputElement;
   stormyUnit: HTMLSelectElement;
   tracked: HTMLSelectElement; // 'tracked' or 'observe'
+  stormyIfDisconnected: HTMLInputElement;
   nickname: HTMLInputElement;
 };
 
@@ -1027,6 +1041,8 @@ function openLimits(drive: DiskDriveStatus): void {
   limitsFor = drive;
   $('limits-title').textContent = `Drive settings: ${drive.name}`;
   f.tracked.value = drive.tracked ? 'tracked' : 'observe';
+  f.stormyIfDisconnected.checked = drive.stormyIfDisconnected;
+  f.stormyIfDisconnected.disabled = !drive.tracked;
   f.nickname.value = drive.customNickname ? drive.nickname : '';
   f.nickname.placeholder = defaultNickname(drive.name);
   const automatic = DISK_SYMBOLS[drive.autoSymbol] ?? DISK_SYMBOLS.disk;
@@ -1045,7 +1061,7 @@ function openLimits(drive: DiskDriveStatus): void {
 async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | null): Promise<void> {
   $('limits-error').textContent = '';
   try {
-    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.value === 'tracked', nickname: limitsForm().nickname.value.trim(), symbol: diskPicker.value() } });
+    await api('/api/config/disk', { method: 'PUT', body: { key: limitsFor!.key, limits, tracked: limitsForm().tracked.value === 'tracked', stormyIfDisconnected: limitsForm().stormyIfDisconnected.checked, nickname: limitsForm().nickname.value.trim(), symbol: diskPicker.value() } });
     $<HTMLDialogElement>('limits-dialog').close();
     refresh();
   } catch (err) {
@@ -1053,6 +1069,11 @@ async function saveLimits(limits: { cloudy: SpaceLevel; stormy: SpaceLevel } | n
   }
 }
 
+// Staying stormy when unplugged only means something for a tracked drive.
+$<HTMLFormElement>('limits-form').addEventListener('change', (e) => {
+  const f = limitsForm();
+  if (e.target === f.tracked) f.stormyIfDisconnected.disabled = f.tracked.value !== 'tracked';
+});
 $('limits-cancel').addEventListener('click', () => $<HTMLDialogElement>('limits-dialog').close());
 $('limits-reset').addEventListener('click', () => saveLimits(null));
 $<HTMLFormElement>('limits-form').addEventListener('submit', (e) => {

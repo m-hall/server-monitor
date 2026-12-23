@@ -254,13 +254,14 @@ async function controlWith(t: TestContext, { config = {}, reader = drivesReader(
   fs.writeFileSync(file, JSON.stringify({ apps: [], ...config }));
   const store = new ConfigStore(file);
   const manager = { status: async () => [{ id: 'a', name: 'A', status: 'online', detail: 'fine', canStart: false }] } as unknown as AppManager;
+  const disks = new DiskTable({ reader });
   const control = createControlServer({
-    manager, disks: new DiskTable({ reader }), settings: store.config.server, store, tls: { selfSigned: true } as any,
+    manager, disks, settings: store.config.server, store, tls: { selfSigned: true } as any,
   });
   const socket = path.join(dir, 'control.sock');
   await control.listen(socket);
   t.after(() => control.close());
-  return { socket, store };
+  return { socket, store, disks };
 }
 
 test('control socket tells the menu bar about tracked drives only', async (t) => {
@@ -273,8 +274,8 @@ test('control socket tells the menu bar about tracked drives only', async (t) =>
   const { json } = await viaSocket(socket, 'GET', '/status');
   assert.equal(json.apps.length, 1);
   assert.deepEqual(json.disks, [ // a tracked drive that isn't connected is not listed
-    { id: 'Stick · 1000', name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'sunny', usedBytes: 400, sizeBytes: 1000, cloudyFromBytes: 800, stormyFromBytes: 950 }, // 40% of 1000: under the default 80%
-    { id: 'Backup · 2000', name: 'Backup', nickname: 'Bac', symbol: 'external', zone: 'cloudy', usedBytes: 1900, sizeBytes: 2000, cloudyFromBytes: 1000, stormyFromBytes: 1950 }, // over 50%, under 1950 bytes
+    { id: 'Stick · 1000', name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'sunny', disconnected: false, usedBytes: 400, sizeBytes: 1000, cloudyFromBytes: 800, stormyFromBytes: 950 }, // 40% of 1000: under the default 80%
+    { id: 'Backup · 2000', name: 'Backup', nickname: 'Bac', symbol: 'external', zone: 'cloudy', disconnected: false, usedBytes: 1900, sizeBytes: 2000, cloudyFromBytes: 1000, stormyFromBytes: 1950 }, // over 50%, under 1950 bytes
   ]);
 });
 
@@ -287,6 +288,35 @@ test('control socket leaves untracked drives alone, and does not even read the d
   store.setDisk('Backup · 2000', { limits: null, tracked: false });
   assert.deepEqual((await viaSocket(socket, 'GET', '/status')).json.disks, []);
   assert.equal(reads, 1); // still the one read from before
+});
+
+test('a tracked drive that is unplugged stays in the menu bar as stormy, with what was last read from it', async (t) => {
+  let unplugged = false;
+  const reader = drivesReader({
+    list: async () => ({
+      AllDisksAndPartitions: [
+        { DeviceIdentifier: 'disk8', Size: 1000, Partitions: [{ DeviceIdentifier: 'disk8s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }] },
+        ...(unplugged ? [] : [{ DeviceIdentifier: 'disk9', Size: 2000, Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 2000, VolumeName: 'Backup', MountPoint: '/Volumes/Backup' }] }]),
+      ],
+    }),
+  });
+  const { socket, store, disks } = await controlWith(t, {
+    config: { trackedDisks: ['Stick · 1000', 'Backup · 2000'], stormyIfDisconnected: ['Backup · 2000'] },
+    reader,
+  });
+  const zones = async () => Object.fromEntries((await viaSocket(socket, 'GET', '/status')).json.disks.map((d: any) => [d.id, [d.zone, d.disconnected, d.usedBytes]]));
+  assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['stormy', false, 1900] });
+
+  unplugged = true;
+  await disks.reload(); // it is noticed when the list is read again
+  assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['stormy', true, 1900] }); // still there, as it was
+  assert.equal((await viaSocket(socket, 'GET', '/status')).json.disks[1].usedBytes, 1900);
+
+  // one that was not set to be kept is simply gone
+  store.setDisk('Backup · 2000', { limits: null, tracked: true, stormyIfDisconnected: false });
+  assert.deepEqual(Object.keys(await zones()), ['Stick · 1000']);
+  store.setDisk('Backup · 2000', { limits: null, tracked: true, stormyIfDisconnected: true });
+  assert.deepEqual(Object.keys(await zones()), ['Stick · 1000']); // and what it had read was forgotten when it was switched off
 });
 
 test('a drive list that is slow or broken does not hold up the services', async (t) => {

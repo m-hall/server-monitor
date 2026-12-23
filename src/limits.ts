@@ -51,9 +51,11 @@ export function autoDiskSymbol(drive: Pick<DiskDrive, 'optical' | 'raid' | 'inte
 }
 
 // A drive with its limits (its own, or the defaults) and the zone those put it in.
-export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean, nickname: string | null = null, symbol: string | null = null): DiskDriveStatus {
+// A drive that is not connected (`disconnected`, and so only what was last read from it) is stormy, whatever it had used.
+export function describeDrive(drive: DiskDrive, custom: DiskLimits | null, tracked: boolean, nickname: string | null = null, symbol: string | null = null, stormyIfDisconnected = false, disconnected = false): DiskDriveStatus {
   const limits = custom ?? DEFAULT_LIMITS;
   const t = thresholds(limits, drive.sizeBytes);
   const known = drive.usedBytes !== null && drive.sizeBytes > 0;
-  return { ...drive, limits, customLimits: custom !== null, tracked, nickname: nickname ?? defaultNickname(drive.name), customNickname: nickname !== null, symbol: symbol !== null && Object.hasOwn(DISK_SYMBOLS, symbol) ? symbol : null, autoSymbol: autoDiskSymbol(drive), zone: known ? zoneFor(drive.usedBytes!, t) : null, ...t };
+  const zone = disconnected ? 'stormy' : known ? zoneFor(drive.usedBytes!, t) : null;
+  return { ...drive, limits, customLimits: custom !== null, tracked, stormyIfDisconnected, disconnected, nickname: nickname ?? defaultNickname(drive.name), customNickname: nickname !== null, symbol: symbol !== null && Object.hasOwn(DISK_SYMBOLS, symbol) ? symbol : null, autoSymbol: autoDiskSymbol(drive), zone, ...t };
 }

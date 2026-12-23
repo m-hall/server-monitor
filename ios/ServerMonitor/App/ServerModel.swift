@@ -389,8 +389,8 @@ final class ServerModel {
         pollSeconds = self.polling.servicesInAppSeconds
     }
 
-    func saveDisk(_ drive: DiskDriveStatus, limits: DiskLimits?, tracked: Bool, nickname: String, symbol: String) async throws {
-        try await client.setDisk(key: drive.key, limits: limits, tracked: tracked, nickname: nickname, symbol: symbol)
+    func saveDisk(_ drive: DiskDriveStatus, limits: DiskLimits?, tracked: Bool, stormyIfDisconnected: Bool, nickname: String, symbol: String) async throws {
+        try await client.setDisk(key: drive.key, limits: limits, tracked: tracked, stormyIfDisconnected: stormyIfDisconnected, nickname: nickname, symbol: symbol)
         await refreshDisks()
     }
 

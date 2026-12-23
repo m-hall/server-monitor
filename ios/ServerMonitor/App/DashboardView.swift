@@ -343,7 +343,10 @@ private struct CountedTile: View {
     private var foot: some View {
         switch tile.source {
         case .drive(let disk):
-            if let used = disk.usedBytes, disk.sizeBytes > 0, let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
+            if disk.isDisconnected {
+                Text("disconnected").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: ZoneBar.compactHeight, alignment: .leading)
+            } else if let used = disk.usedBytes, disk.sizeBytes > 0, let cloudy = disk.cloudyFromBytes, let stormy = disk.stormyFromBytes {
                 ZoneBar(usedBytes: used, sizeBytes: disk.sizeBytes, cloudyFromBytes: cloudy, stormyFromBytes: stormy, zone: disk.zone, compact: true)
             } else {
                 Color.clear.frame(height: ZoneBar.compactHeight)

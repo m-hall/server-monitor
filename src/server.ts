@@ -11,7 +11,7 @@ import type { Dashboard, DiskDrive, DiskDriveStatus, Features, ProcessRow } from
 import { AppManager } from './apps.ts';
 import type { Tls } from './cert.ts';
 import type { ConfigStore } from './config.ts';
-import { DiskTable } from './disks.ts';
+import { DiskTable, byPosition } from './disks.ts';
 import { summarizeStatus, trackedDisks } from './health.ts';
 import { describeDrive } from './limits.ts';
 import { ProcessTable, matchesProc } from './procs.ts';
@@ -162,6 +162,7 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
   const throttle = new LoginThrottle();
   const manager = new AppManager(store, procs, settings.dataDir);
   disks.ttlMs = () => store.polling.disksSeconds * 1000; // the disk refresh rate in the settings, which can change while running
+  disks.keepSeenIn(path.join(settings.dataDir, 'disk-memory.json'));
   // HSTS would make a self-signed cert impossible to click through, so only send it with a real one.
   const hsts = !tls.selfSigned;
   const features: Features = { killScope: settings.killScope, canEdit: settings.allowConfigEdit, updates: updates !== null };
@@ -286,8 +287,18 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
 
   // The limits are looked up each time, not remembered with the disk list, so a change shows straight away.
   // The drives, with when the whole list was last read and how often it is read again (when asked, once that long has passed).
-  const diskList = (drives: DiskDrive[]) => ({ disks: drives.map(withLimits), refreshedAt: disks.readAt, refreshEveryMs: disks.ttlMs() });
-  const withLimits = (drive: DiskDrive): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key), store.diskNickname(drive.key), store.diskSymbol(drive.key));
+  // A tracked drive that is set to be stormy when unplugged stays in the list, as it was when it was last read.
+  const diskList = (drives: DiskDrive[]) => ({
+    disks: [...drives.map((d) => withLimits(d)), ...disks.remember(drives, store.keptWhenDisconnected()).map((d) => withLimits(d, true))].sort(byPosition),
+    refreshedAt: disks.readAt,
+    refreshEveryMs: disks.ttlMs(),
+  });
+  // The drive of this id, if it is unplugged but set to stay listed: as it was last read.
+  const unplugged = async (id: string): Promise<DiskDriveStatus | null> => {
+    const gone = disks.remember(await disks.drives(), store.keptWhenDisconnected()).find((d) => d.id === id);
+    return gone ? withLimits(gone, true) : null;
+  };
+  const withLimits = (drive: DiskDrive, disconnected = false): DiskDriveStatus => describeDrive(drive, store.diskLimits(drive.key), store.isTracked(drive.key), store.diskNickname(drive.key), store.diskSymbol(drive.key), store.isStormyIfDisconnected(drive.key), disconnected);
 
   async function listProcesses(showAll: boolean): Promise<ProcessRow[]> {
     const [all, ports] = await Promise.all([procs.snapshot(), procs.listeningPorts()]);
@@ -446,14 +457,16 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
 
     if (req.method === 'POST' && (m = ROUTES.diskRefresh.exec(url.pathname))) {
       const disk = await disks.refresh(m[1]);
-      return disk ? send(res, 200, { disk: withLimits(disk) }) : send(res, 404, { error: 'That disk is no longer connected' });
+      if (disk) return send(res, 200, { disk: withLimits(disk) });
+      const gone = await unplugged(m[1]); // a drive that was set to be kept stays, as it was last read
+      return gone ? send(res, 200, { disk: gone }) : send(res, 404, { error: 'That disk is no longer connected' });
     }
 
     if (req.method === 'POST' && (m = ROUTES.volumeMount.exec(url.pathname))) {
       const mount = m[2] === 'mount';
       const { volume, drive } = await disks.setMounted(m[1], mount);
       console.log(`${stamp()} ${mount ? 'mounted' : 'unmounted'} volume "${volume.name}" (${volume.id}) by ${session.username} from ${ip}`);
-      return send(res, 200, { disk: drive ? withLimits(drive) : null });
+      return send(res, 200, { disk: drive ? withLimits(drive) : await unplugged(/^disk\d+/.exec(volume.id)![0]) });
     }
 
     if (req.method === 'POST' && (m = ROUTES.procQuit.exec(url.pathname))) {
@@ -485,9 +498,9 @@ function createServer({ store, user, tls, procs = new ProcessTable(), disks = ne
       if (!features.canEdit) return send(res, 403, { error: 'Editing from the web UI is disabled (server.allowConfigEdit)' });
       const body = await readJson(req);
       try {
-        const size = (await disks.drives()).find((d) => d.key === body.key)?.sizeBytes ?? null;
-        const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked, nickname: body.nickname, symbol: body.symbol }, size);
-        const what = `${saved.limits ? `limits ${JSON.stringify(saved.limits)}` : 'default limits'}, ${saved.tracked ? 'tracked in the menu bar' : 'not tracked'}, ${saved.nickname ? `nickname "${saved.nickname}"` : 'default nickname'}, ${saved.symbol ? `symbol ${saved.symbol}` : 'automatic symbol'}`;
+        const size = ((await disks.drives()).find((d) => d.key === body.key) ?? disks.seen.get(body.key))?.sizeBytes ?? null;
+        const saved = store.setDisk(body.key, { limits: body.limits ?? null, tracked: body.tracked, stormyIfDisconnected: body.stormyIfDisconnected, nickname: body.nickname, symbol: body.symbol }, size);
+        const what = `${saved.limits ? `limits ${JSON.stringify(saved.limits)}` : 'default limits'}, ${saved.tracked ? 'tracked in the menu bar' : 'not tracked'}, ${saved.stormyIfDisconnected ? 'stormy when disconnected' : 'not stormy when disconnected'}, ${saved.nickname ? `nickname "${saved.nickname}"` : 'default nickname'}, ${saved.symbol ? `symbol ${saved.symbol}` : 'automatic symbol'}`;
         console.log(`${stamp()} disk "${body.key}" set to ${what} by ${session.username} from ${ip}`);
         return send(res, 200, saved);
       } catch (err) {

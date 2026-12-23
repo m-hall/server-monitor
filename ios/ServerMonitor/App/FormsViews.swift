@@ -26,6 +26,12 @@ struct LimitsView: View {
                 Section {
                     TextField("Nickname", text: $draft.nickname, prompt: Text(Format.defaultNickname(drive.name))).literalInput()
                 }
+                Section {
+                    Toggle("Stormy if disconnected", isOn: $draft.stormyIfDisconnected)
+                        .disabled(!draft.tracked)
+                } footer: {
+                    Text("When this drive is tracked and gets unplugged, it stays on the Disks tab and the Dashboard with what was last read from it, and counts as stormy. Needs the drive to be Tracked.")
+                }
                 SymbolPickerSection(choices: Symbols.disk, selection: $draft.symbol, automaticNote: Symbols.forDisk(drive.autoSymbol).label,
                                     hint: "Shown at the start of the drive's card. Left on Automatic, it is a disc for a CD or DVD drive, a stack for a RAID set, a drive on a cable for one outside the Mac, and a hard disk for the rest. Choose another when the Mac can't tell, such as a USB stick.") {
                     Image(systemName: Symbols.forDisk(drive.autoSymbol).systemName)
@@ -73,7 +79,7 @@ struct LimitsView: View {
         defer { saving = false }
         do {
             let limits = reset ? nil : try draft.build(driveBytes: drive.sizeBytes)
-            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked, nickname: try draft.buildNickname(), symbol: draft.symbol)
+            try await model.saveDisk(drive, limits: limits, tracked: draft.tracked, stormyIfDisconnected: draft.stormyIfDisconnected, nickname: try draft.buildNickname(), symbol: draft.symbol)
             dismiss()
         } catch {
             self.error = error.localizedDescription

@@ -90,6 +90,7 @@ struct DiskCard: View {
 
     private var busy: Bool { model.busy.contains(drive.id) }
     private var checked: String { Date(timeIntervalSince1970: drive.checkedAt / 1000).formatted(date: .omitted, time: .standard) }
+    private var checkedAt: String { Date(timeIntervalSince1970: drive.checkedAt / 1000).formatted(date: .abbreviated, time: .standard) }
 
     var body: some View {
         let volumes = drive.volumes.filter { showSystem || !$0.system }
@@ -97,10 +98,14 @@ struct DiskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             FlowBadges(drive: drive)
+            if drive.isDisconnected {
+                Text("Disconnected. This is what was read from it at \(checkedAt); it counts as stormy until it is plugged in again.")
+                    .font(.footnote).foregroundStyle(Color.offline)
+            }
             space
             ForEach(volumes) { volume in
                 Divider()
-                VolumeRow(volume: volume, busy: model.busy.contains(volume.id)) { mount in
+                VolumeRow(volume: volume, disconnected: drive.isDisconnected, busy: model.busy.contains(volume.id)) { mount in
                     Task { await model.setMounted(volume, of: drive, mount: mount) }
                 }
             }
@@ -181,6 +186,7 @@ struct FlowBadges: View {
                     .accessibilityLabel("A RAID set made of \(raid.members) disk\(raid.members == 1 ? "" : "s"), shown as one drive")
                 if let status = raid.status, status != "Online" { Badge(status) }
             }
+            if drive.isDisconnected { Badge("disconnected", color: .offline) }
             if drive.tracked { Badge("tracked", color: .accentColor) }
         }
     }
@@ -188,6 +194,8 @@ struct FlowBadges: View {
 
 struct VolumeRow: View {
     let volume: DiskVolume
+    /// Its drive is unplugged: what is shown is a memory, and there is nothing to mount.
+    var disconnected = false
     let busy: Bool
     let setMounted: (Bool) -> Void
 
@@ -197,7 +205,7 @@ struct VolumeRow: View {
                 Text(volume.name).font(.subheadline.weight(.medium))
                 Text(volume.kind).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Text(volume.mounted ? "Mounted" : "Not mounted")
+                Text(disconnected ? "Disconnected" : volume.mounted ? "Mounted" : "Not mounted")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(volume.mounted ? Color.online : .secondary)
             }
@@ -212,7 +220,7 @@ struct VolumeRow: View {
                 stat("Size", volume.sizeBytes > 0 ? volume.sizeBytes : nil)
                 if volume.shared { Text("shared").font(.caption2).foregroundStyle(.tertiary) }
             }
-            if !volume.mounted || volume.unmountable {
+            if !disconnected && (!volume.mounted || volume.unmountable) {
                 HStack(spacing: 10) {
                     Button(volume.mounted ? "Unmount" : "Mount") { setMounted(!volume.mounted) }
                         .buttonStyle(.bordered)

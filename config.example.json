@@ -47,6 +47,7 @@
     }
   ],
   "trackedDisks": ["Example Drive · 4000000000000"],
+  "stormyIfDisconnected": ["Example Drive · 4000000000000"],
   "diskLimits": {
     "Example Drive · 4000000000000": {
       "cloudy": { "percent": 70 },

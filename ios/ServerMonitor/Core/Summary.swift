@@ -92,8 +92,8 @@ struct StatusTile: Identifiable, Equatable, Sendable {
         case .service(let service):
             return service.detail
         case .drive(let disk):
-            guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return "use not known" }
-            return Format.used(used, of: disk.sizeBytes)
+            guard let used = disk.usedBytes, disk.sizeBytes > 0 else { return disk.isDisconnected ? "disconnected" : "use not known" }
+            return disk.isDisconnected ? "disconnected; \(Format.used(used, of: disk.sizeBytes)) when it was last read" : Format.used(used, of: disk.sizeBytes)
         }
     }
 

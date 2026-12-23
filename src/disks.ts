@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import type { DiskDrive, DiskVolume } from './api.ts';
 
 // The parts of `diskutil`'s property lists that we read (they are converted to JSON by `plutil` first).
@@ -339,10 +340,20 @@ async function fillSpace(drives: DiskDrive[], reader: DiskReader): Promise<void>
   }
 }
 
+// A drive that has been unplugged, as it was when it was last read: what is on its card is a memory, so none of its volumes
+// are mounted (and none can be mounted or unmounted).
+function asDisconnected(drive: DiskDrive): DiskDrive {
+  return { ...drive, volumes: drive.volumes.map((v) => ({ ...v, mounted: false, mountPoint: null, canUnmount: false })) };
+}
+
 class DiskTable {
   reader: DiskReader;
   cache: { at: number; promise: Promise<DiskDrive[]> } | null;
   lastLoggedAt: number;
+  // The drives that are to stay listed when they are unplugged (see remember()), by key, as they were last read. Kept in
+  // this file, so they are still there after the server restarts.
+  seen: Map<string, DiskDrive>;
+  seenFile: string | null;
   // How long the list is remembered, asked each time so a change of setting counts straight away.
   ttlMs: () => number;
 
@@ -351,6 +362,50 @@ class DiskTable {
     this.ttlMs = ttlMs;
     this.cache = null;
     this.lastLoggedAt = 0;
+    this.seen = new Map();
+    this.seenFile = null;
+  }
+
+  // Where the last-read drives are kept (see remember()). They are loaded now, once; a missing or damaged file is the same
+  // as one with no drives in it.
+  keepSeenIn(file: string): void {
+    this.seenFile = file;
+    this.seen = new Map();
+    try {
+      const stored = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, DiskDrive>;
+      for (const [key, drive] of Object.entries(stored)) if (drive && typeof drive === 'object' && drive.key === key && Array.isArray(drive.volumes)) this.seen.set(key, drive);
+    } catch { /* nothing remembered yet */ }
+  }
+
+  // Remembers each of the drives in `keep` (keys) that is listed now, forgets the ones that are not in `keep` any more, and
+  // answers with the drives in `keep` that were seen before but are not listed now: unplugged, shown as they were last read.
+  remember(drives: DiskDrive[], keep: Set<string>): DiskDrive[] {
+    let changed = false;
+    for (const key of [...this.seen.keys()]) {
+      if (!keep.has(key)) changed = this.seen.delete(key) || changed;
+    }
+    const listed = new Set(drives.map((d) => d.key));
+    for (const drive of drives) {
+      if (!keep.has(drive.key)) continue;
+      const before = this.seen.get(drive.key);
+      if (before && before.checkedAt === drive.checkedAt && before.id === drive.id) continue; // as already remembered
+      this.seen.set(drive.key, drive);
+      changed = true;
+    }
+    if (changed) this.saveSeen();
+    return [...this.seen.values()].filter((d) => !listed.has(d.key)).map(asDisconnected).sort(byPosition);
+  }
+
+  saveSeen(): void {
+    if (!this.seenFile) return;
+    try {
+      fs.mkdirSync(path.dirname(this.seenFile), { recursive: true, mode: 0o700 });
+      const tmp = `${this.seenFile}.${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries(this.seen)));
+      fs.renameSync(tmp, this.seenFile);
+    } catch (err) {
+      console.error(`${new Date().toISOString()} Could not save the drives that were last seen: ${(err as Error).message}`);
+    }
   }
 
   // When the whole list was last read (null before the first time, or after a read that failed).
@@ -443,4 +498,4 @@ class DiskTable {
   }
 }
 
-export { DiskTable, DiskListError, DiskActionError, buildDrives };
+export { DiskTable, DiskListError, DiskActionError, buildDrives, byPosition };

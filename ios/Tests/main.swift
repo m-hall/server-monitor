@@ -253,6 +253,8 @@ check(tiled.map(\.id).count == Set(tiled.map(\.id)).count, "tiles: a service and
 check(tiled.first?.state == "offline" && tiled[1].state == "stormy" && tiled.first?.detail == "", "tiles: say their state in a word")
 check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":400,"sizeBytes":1000,"cloudyFromBytes":800,"stormyFromBytes":950}"#).map { $0.cloudyFromBytes == 800 && $0.stormyFromBytes == 950 } == true, "tiles: a drive in the status says where its zones start")
 check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"sunny","usedBytes":1,"sizeBytes":10}"#)?.cloudyFromBytes == nil, "tiles: and a drive from an older server does not")
+check(StatusTile(source: .drive(TrackedDisk(id: "k", name: "Backup", nickname: "bk", zone: .stormy, disconnected: true, usedBytes: 400, sizeBytes: 1000))).detail == "disconnected; 400 bytes used of 1.0 KB (40%) when it was last read", "tiles: a drive that is unplugged says it was last read")
+check(decode(TrackedDisk.self, #"{"id":"k","name":"Backup","zone":"stormy","disconnected":true,"usedBytes":1,"sizeBytes":10}"#)?.isDisconnected == true, "tiles: a drive in the status says it is disconnected")
 check(StatusTile(source: .drive(TrackedDisk(id: "k", name: "Backup", nickname: "bk", zone: .sunny, usedBytes: 400, sizeBytes: 1000))).detail == "400 bytes used of 1.0 KB (40%)"
       && StatusTile(source: .drive(statusTile(disk: "x", nil))).detail == "use not known", "tiles: a drive's tile says how full it is, when that is known")
 check(decode(StatusService.self, #"{"id":"w","name":"W","status":"online","detail":"","ports":[3000,8080]}"#)?.portsLabel == ":3000 :8080", "tiles: a service in the status says its ports")
@@ -431,6 +433,13 @@ check(judge(look(nil, [drive(.stormy)]), after: disksBase.memory).events.count =
 let eased = judge(look(nil, [drive(.cloudy)]), after: stormy.memory)
 check(eased.events.isEmpty && judge(look(nil, [drive(.stormy)]), after: eased.memory).events.count == 1, "alerts: easing off isn't announced, but getting worse again is")
 check(judge(look(nil, [drive(.stormy, tracked: false)]), after: disksBase.memory).events.isEmpty, "alerts: a drive that isn't tracked is left out")
+var unplugged = drive(.stormy); unplugged.disconnected = true; unplugged.stormyIfDisconnected = true
+let unplugging = judge(look(nil, [unplugged]), after: disksBase.memory)
+check(unplugging.events.first?.message == "Drive was disconnected.", "alerts: a tracked drive that is unplugged is announced as disconnected, not as full")
+check(judge(look(nil, [unplugged]), after: unplugging.memory).events.isEmpty, "alerts: and only once")
+check(decode(DiskDriveStatus.self, nickDriveJSON)?.isDisconnected == false && decode(DiskDriveStatus.self, nickDriveJSON)?.keepsWhenDisconnected == false, "a drive from an older server is connected, and isn't kept")
+check(decode(DiskDriveStatus.self, nickDriveJSON.replacingOccurrences(of: #""tracked":true,"#, with: #""tracked":true,"stormyIfDisconnected":true,"disconnected":true,"#))
+      .map { $0.isDisconnected && $0.keepsWhenDisconnected } == true, "a drive that is unplugged says so")
 check(judge(look(nil, [drive(nil)]), after: cloudy.memory).memory.zones["Drive · 1000"] == .cloudy, "alerts: a drive whose use can't be read keeps its last zone")
 var noDiskAlerts = AlertSettings(); noDiskAlerts.diskThreshold = false
 check(judge(look(nil, [drive(.stormy)]), after: disksBase.memory, noDiskAlerts).events.isEmpty, "alerts: the disk alert can be switched off")
@@ -610,7 +619,10 @@ if let first = disks.first {
     if case .http(let status, _)? = await failure({ try await client.setDisk(key: first.key, limits: nil, tracked: false, symbol: "nonsense") }) {
         check(status == 400, "server: refuses a symbol it doesn't have")
     } else { check(false, "server: refuses a symbol it doesn't have") }
-    try? await client.setDisk(key: first.key, limits: nil, tracked: false)
+    try? await client.setDisk(key: first.key, limits: nil, tracked: true, stormyIfDisconnected: true)
+    let kept = (try? await client.disks())?.first { $0.key == first.key }
+    check(kept?.keepsWhenDisconnected == true && kept?.isDisconnected == false, "server: a drive can be set to be stormy when disconnected")
+    try? await client.setDisk(key: first.key, limits: nil, tracked: false, stormyIfDisconnected: false)
     let reset = (try? await client.disks())?.first { $0.key == first.key }
     check(reset?.customLimits == false && reset?.tracked == false && reset?.limits == .standard && reset?.symbol == nil, "server: a drive goes back to the defaults")
     let again = try? await client.refreshDisk(first.id)

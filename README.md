@@ -483,6 +483,19 @@ how much of it is used, and its zone counts toward the colour of the icon along 
 warning, stormy is a problem. Tracking is separate from the limits, so a drive can be tracked with the default
 80% and 95%.
 
+#### When a tracked drive is unplugged
+
+A drive's Edit window also has **Stormy if disconnected**, off by default (`stormyIfDisconnected` in `config.json`, a list
+of the drives' keys; it only counts while the drive is tracked). With it on, a drive that is unplugged doesn't just vanish:
+it stays on the Disks tab, the Dashboard and the menu bar with a **disconnected** badge and what was last read from it
+(how much it had used, and when), and it counts as ⛈️ stormy until it is plugged in again, so the menu bar icon turns red
+and the iOS app can tell you. What was last read is kept in `disk-memory.json` in the data folder, so it survives a
+restart. Switching the setting off (or untracking the drive) forgets it.
+
+Like everything about drives, an unplugged drive is noticed when the disk list is next read (every hour unless you changed
+the disk refresh rate), or at once when you press **Refresh** on a drive or **Refresh All**. Two drives of the same model
+and size share a key, so unplugging one of them isn't noticed while the other is connected.
+
 The menu bar shows what the disk list last read, which is remembered for an hour, so a drive that fills up can take
 up to an hour to show as stormy there. The drive's **Refresh** button in the dashboard brings it up to date at once. If
 `diskutil` is slow or fails, the menu bar leaves the drives out for that moment and carries on showing the services.

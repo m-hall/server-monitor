@@ -59,6 +59,7 @@ struct AlertEvent: Equatable, Sendable {
     enum Kind: Equatable, Sendable {
         case serviceDown(name: String, status: ServiceStatus)
         case diskFilling(name: String, zone: SpaceZone, used: Int64?, size: Int64)
+        case diskDisconnected(name: String)
         case cannotConnect(Reach)
     }
 
@@ -74,6 +75,8 @@ struct AlertEvent: Equatable, Sendable {
             let how = zone == .stormy ? "is almost full" : "is filling up"
             guard let used else { return "\(name) \(how)." }
             return "\(name) \(how): \(Format.used(used, of: size))."
+        case .diskDisconnected(let name):
+            return "\(name) was disconnected."
         case .cannotConnect(let reach):
             switch reach {
             case .unreachable(let why): return "Can't reach the server. \(why)"
@@ -155,8 +158,10 @@ enum AlertEvaluator {
                 }
                 zones[drive.key] = zone
                 if let before = next.zones[drive.key], zone.rank > before.rank, settings.diskThreshold {
-                    events.append(AlertEvent(kind: .diskFilling(name: drive.name, zone: zone, used: drive.usedBytes, size: drive.sizeBytes),
-                                             key: "disk-\(drive.key)"))
+                    let kind: AlertEvent.Kind = drive.isDisconnected
+                        ? .diskDisconnected(name: drive.name)
+                        : .diskFilling(name: drive.name, zone: zone, used: drive.usedBytes, size: drive.sizeBytes)
+                    events.append(AlertEvent(kind: kind, key: "disk-\(drive.key)"))
                 }
             }
             next.zones = zones

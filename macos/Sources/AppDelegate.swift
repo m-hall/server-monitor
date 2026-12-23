@@ -327,7 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A tracked drive: coloured by its zone, with how full it is one level down.
     private func diskItem(_ disk: Disk) -> NSMenuItem {
         let zone = disk.zone ?? "unknown"
-        let menuItem = NSMenuItem(title: "\(disk.name) — \(zone)", action: nil, keyEquivalent: "")
+        let menuItem = NSMenuItem(title: disk.isDisconnected ? "\(disk.name) — disconnected" : "\(disk.name) — \(zone)", action: nil, keyEquivalent: "")
         let tint: NSColor
         switch zone {
         case "sunny": tint = .systemGreen

@@ -309,7 +309,7 @@ test('the dashboard tab: the machine, and what counts toward the status', async 
   const key = (await get('/api/disks')).json.disks[0].key;
   assert.equal((await send('PUT', '/api/config/disk', { key, limits: null, tracked: true })).status, 200);
   res = await get('/api/dashboard');
-  assert.deepEqual(res.json.status.disks, [{ id: key, name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'stormy', usedBytes: 950, sizeBytes: 1000, cloudyFromBytes: 800, stormyFromBytes: 950 }]);
+  assert.deepEqual(res.json.status.disks, [{ id: key, name: 'Stick', nickname: 'Sti', symbol: 'external', zone: 'stormy', disconnected: false, usedBytes: 950, sizeBytes: 1000, cloudyFromBytes: 800, stormyFromBytes: 950 }]);
   assert.deepEqual([res.json.status.health, res.json.status.headline], ['problem', '1 offline · 1 disk stormy']);
 
   // a drive's nickname is its own to set, and stands in for its name in the status list
@@ -378,6 +378,75 @@ test('disks can be refreshed one at a time or all together', async (t) => {
   const all = await send('POST', '/api/disks/refresh', {});
   assert.deepEqual(all.json.disks.map((d: any) => d.id), ['disk9', 'disk10']);
   assert.equal((await get('/api/disks')).json.disks.length, 2);
+});
+
+test('a tracked drive set to be stormy when disconnected stays on the disks tab and the dashboard, as it was last read', async (t) => {
+  let connected = true;
+  const reader: DiskReader = {
+    list: async () => ({
+      AllDisksAndPartitions: connected ? [{
+        DeviceIdentifier: 'disk9', Size: 1000,
+        Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }],
+      }] : [],
+    }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ MediaName: 'Stick', Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 1000, freeBytes: 700 }),
+  };
+  const { get, send, file } = await boot(t, { disks: new DiskTable({ reader }), stats: new SystemMonitor({ run: async () => null }) });
+  const key = 'Stick · 1000';
+  const put = (body: object) => send('PUT', '/api/config/disk', { key, limits: null, ...body });
+  assert.equal((await put({ tracked: true, stormyIfDisconnected: 'yes' })).status, 400);
+  assert.equal((await put({ tracked: true, stormyIfDisconnected: true })).json.stormyIfDisconnected, true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).stormyIfDisconnected, [key]);
+  let d = (await get('/api/disks')).json.disks[0];
+  assert.deepEqual([d.stormyIfDisconnected, d.disconnected, d.zone], [true, false, 'sunny']);
+
+  connected = false;
+  assert.equal((await send('POST', '/api/disks/disk9/refresh', {})).json.disk.disconnected, true); // the refresh button on its card
+  const all = (await send('POST', '/api/disks/refresh', {})).json.disks;
+  assert.equal(all.length, 1);
+  d = all[0];
+  assert.deepEqual([d.key, d.disconnected, d.zone, d.usedBytes, d.sizeBytes], [key, true, 'stormy', 300, 1000]);
+  assert.deepEqual(d.volumes.map((v: any) => [v.mounted, v.mountPoint, v.canUnmount]), [[false, null, false]]);
+  assert.equal(d.checkedAt > 0, true);
+  assert.equal((await send('POST', '/api/disks/volumes/disk9s1/mount', {})).status, 404); // not here to mount
+
+  const { status } = (await get('/api/dashboard')).json;
+  assert.deepEqual([status.health, status.headline], ['problem', '1 disk stormy']);
+  assert.deepEqual([status.disks[0].disconnected, status.disks[0].usedBytes], [true, 300]);
+
+  // not remembered by this drive's settings alone: no longer tracked, no longer listed
+  await put({ tracked: false });
+  assert.deepEqual((await get('/api/disks')).json.disks, []);
+  await put({ tracked: true, stormyIfDisconnected: false });
+  assert.deepEqual((await get('/api/disks')).json.disks, []);
+});
+
+test('the last-read drives survive a restart', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'seen.json');
+  const reader: DiskReader = {
+    list: async () => ({ AllDisksAndPartitions: [{ DeviceIdentifier: 'disk9', Size: 1000, Partitions: [{ DeviceIdentifier: 'disk9s1', Content: 'Apple_HFS', Size: 1000, VolumeName: 'Stick', MountPoint: '/Volumes/Stick' }] }] }),
+    apfs: async () => ({ Containers: [] }),
+    info: async () => ({ MediaName: 'Stick', Internal: false, BusProtocol: 'USB' }),
+    space: async () => ({ totalBytes: 1000, freeBytes: 700 }),
+  };
+  const keep = new Set(['Stick · 1000']);
+  const before = new DiskTable({ reader });
+  before.keepSeenIn(file);
+  assert.deepEqual(before.remember(await before.drives(), keep), []);
+
+  const after = new DiskTable({ reader: { ...reader, list: async () => ({ AllDisksAndPartitions: [] }) } });
+  after.keepSeenIn(file);
+  const [gone] = after.remember(await after.drives(), keep);
+  assert.deepEqual([gone.key, gone.usedBytes], ['Stick · 1000', 300]);
+
+  fs.writeFileSync(file, '{ not json');
+  const damaged = new DiskTable({ reader });
+  damaged.keepSeenIn(file); // a damaged file is the same as none
+  assert.deepEqual(damaged.remember([], keep), []);
 });
 
 test('disk limits: defaults, custom levels, and the zone the drive is in', async (t) => {

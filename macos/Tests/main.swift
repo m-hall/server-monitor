@@ -39,6 +39,9 @@ check(Summary.headline(of: [svc("online")], disks: [disk("stormy"), disk("sunny"
 check(Summary.headline(of: [], disks: []) == "No services yet", "headline: nothing tracked")
 check(Summary.diskDetail(disk("sunny", used: 400, size: 1000)).contains("40%"), "drive detail: the share used")
 check(Summary.diskDetail(disk("sunny", used: 400_000_000_000, size: 1_000_000_000_000)).contains("GB") && Summary.diskDetail(disk("sunny", used: 400_000_000_000, size: 1_000_000_000_000)).contains("TB"), "drive detail: counted in GB and TB")
+var unplugged = disk("stormy", used: 400, size: 1000); unplugged.disconnected = true
+check(Summary.diskDetail(unplugged).hasPrefix("Disconnected;") && Summary.diskDetail(unplugged).contains("40%"), "drive detail: an unplugged drive says it was last read")
+check((try? JSONDecoder().decode(Disk.self, from: Data(#"{"id":"k","name":"Backup","zone":"stormy","disconnected":true,"usedBytes":1,"sizeBytes":10}"#.utf8)))?.isDisconnected == true, "drive detail: the control socket says a drive is disconnected")
 check(Summary.diskDetail(disk(nil, used: nil, size: 1_000_000_000_000)).contains("isn't known"), "drive detail: use not known")
 check(Summary.diskDetail(disk("sunny", used: 5, size: 0)).contains("isn't known"), "drive detail: no size, no percentage (and no dividing by zero)")
 
