@@ -162,8 +162,8 @@ export interface DiskDriveStatus extends DiskDrive {
   limits: DiskLimits; // the ones set for this drive, or the defaults
   customLimits: boolean; // false: `limits` are the defaults
   tracked: boolean; // shown in the menu bar, and counted in the colour of its icon
-  stormyIfDisconnected: boolean; // when it is tracked and is unplugged, it stays listed as it was last read, and counts as stormy
-  disconnected: boolean; // not connected now: this is what was read from it the last time it was (`checkedAt`), and it is stormy
+  stormyIfDisconnected: boolean; // when it is tracked and is unplugged, it counts as stormy (rather than in the zone it was last read in)
+  disconnected: boolean; // not connected now: this is what was read from it the last time it was (`checkedAt`); stormy if `stormyIfDisconnected`
   nickname: string; // the one that was chosen, or the default
   customNickname: boolean; // false: `nickname` is the default
   symbol: string | null; // the symbol chosen for it (an id from DISK_SYMBOLS in public/symbols.ts); null: `autoSymbol` is used
@@ -180,7 +180,7 @@ export interface TrackedDisk {
   nickname: string;
   symbol: string; // the one to show for it: the one chosen, or the one that goes with what it is (an id from DISK_SYMBOLS in public/symbols.ts)
   zone: SpaceZone | null; // null when its use is not known
-  disconnected: boolean; // not connected now: the rest is what was read from it the last time it was, and its zone is stormy
+  disconnected: boolean; // not connected now: the rest is what was read from it the last time it was, and its zone is stormy if it is set to be
   usedBytes: number | null;
   sizeBytes: number;
   cloudyFromBytes: number; // the limits worked out for this drive's size

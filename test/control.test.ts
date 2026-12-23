@@ -301,22 +301,29 @@ test('a tracked drive that is unplugged stays in the menu bar as stormy, with wh
     }),
   });
   const { socket, store, disks } = await controlWith(t, {
-    config: { trackedDisks: ['Stick · 1000', 'Backup · 2000'], stormyIfDisconnected: ['Backup · 2000'] },
+    config: {
+      trackedDisks: ['Stick · 1000', 'Backup · 2000'], stormyIfDisconnected: ['Backup · 2000'],
+      diskLimits: { 'Backup · 2000': { cloudy: { percent: 50 }, stormy: { bytes: 1950 } } }, // 1900 used: cloudy
+    },
     reader,
   });
   const zones = async () => Object.fromEntries((await viaSocket(socket, 'GET', '/status')).json.disks.map((d: any) => [d.id, [d.zone, d.disconnected, d.usedBytes]]));
-  assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['stormy', false, 1900] });
+  assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['cloudy', false, 1900] });
 
   unplugged = true;
   await disks.reload(); // it is noticed when the list is read again
   assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['stormy', true, 1900] }); // still there, as it was
   assert.equal((await viaSocket(socket, 'GET', '/status')).json.disks[1].usedBytes, 1900);
 
-  // one that was not set to be kept is simply gone
-  store.setDisk('Backup · 2000', { limits: null, tracked: true, stormyIfDisconnected: false });
+  // without the setting it is still there, in the zone it was last read in
+  store.setDisk('Backup · 2000', { limits: store.diskLimits('Backup · 2000') as any, tracked: true, stormyIfDisconnected: false });
+  assert.deepEqual(await zones(), { 'Stick · 1000': ['sunny', false, 400], 'Backup · 2000': ['cloudy', true, 1900] });
+
+  // a drive that is not tracked is simply gone, and what was read from it is forgotten
+  store.setDisk('Backup · 2000', { limits: null, tracked: false });
   assert.deepEqual(Object.keys(await zones()), ['Stick · 1000']);
-  store.setDisk('Backup · 2000', { limits: null, tracked: true, stormyIfDisconnected: true });
-  assert.deepEqual(Object.keys(await zones()), ['Stick · 1000']); // and what it had read was forgotten when it was switched off
+  store.setDisk('Backup · 2000', { limits: null, tracked: true });
+  assert.deepEqual(Object.keys(await zones()), ['Stick · 1000']);
 });
 
 test('a drive list that is slow or broken does not hold up the services', async (t) => {

@@ -99,7 +99,7 @@ struct DiskCard: View {
             header
             FlowBadges(drive: drive)
             if drive.isDisconnected {
-                Text("Disconnected. This is what was read from it at \(checkedAt); it counts as stormy until it is plugged in again.")
+                Text("Disconnected. This is what was read from it at \(checkedAt); \(drive.keepsWhenDisconnected ? "it counts as stormy until it is plugged in again." : "its zone is the one it was last read in.")")
                     .font(.footnote).foregroundStyle(Color.offline)
             }
             space

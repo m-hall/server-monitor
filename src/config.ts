@@ -44,7 +44,7 @@ export interface Config {
   polling: Polling;
   diskLimits: Map<string, DiskLimits>; // by drive key (see DiskDrive.key); a drive not in here has the defaults
   trackedDisks: Set<string>; // drive keys: these are shown in the menu bar, and count toward the colour of its icon
-  stormyIfDisconnected: Set<string>; // drive keys: when one of these is tracked and unplugged, it stays listed as it was last read, and is stormy
+  stormyIfDisconnected: Set<string>; // drive keys: when one of these is tracked and unplugged, it is stormy (a tracked drive that is unplugged stays listed, as it was last read, either way)
   diskNicknames: Map<string, string>; // by drive key; a drive not in here has the default nickname
   diskSymbols: Map<string, string>; // by drive key; a drive not in here has the symbol that goes with what it is
 }
@@ -378,14 +378,14 @@ class ConfigStore {
     return this.config.trackedDisks.has(key);
   }
 
-  // Whether the drive is set to stay listed (and be stormy) when it is unplugged. That only counts while it is tracked.
+  // Whether the drive is set to be stormy when it is unplugged. That only counts while it is tracked.
   isStormyIfDisconnected(key: string): boolean {
     return this.config.stormyIfDisconnected.has(key);
   }
 
-  // The drives to keep listed, as they were last read, when they are unplugged: tracked, and set to be stormy then.
+  // The drives to keep listed, as they were last read, when they are unplugged: all the tracked ones.
   keptWhenDisconnected(): Set<string> {
-    return new Set([...this.config.stormyIfDisconnected].filter((key) => this.config.trackedDisks.has(key)));
+    return new Set(this.config.trackedDisks);
   }
 
   // The nickname chosen for a drive, or null if none was (see defaultNickname).

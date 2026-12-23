@@ -434,7 +434,7 @@ test('disk settings in the config: validated, saved, and put back to the default
     assert.equal(store.isStormyIfDisconnected(key), false);
     assert.equal(store.setDisk(key, { limits, tracked: true, stormyIfDisconnected: true }).stormyIfDisconnected, true);
     assert.deepEqual(stored().stormyIfDisconnected, [key]);
-    assert.deepEqual([...store.keptWhenDisconnected()], [key]);
+    assert.deepEqual([...store.keptWhenDisconnected()], [key]); // every tracked drive is kept, whatever its setting
     store.setDisk(key, { limits, tracked: true });
     assert.equal(store.isStormyIfDisconnected(key), true);
     assert.equal(new ConfigStore(file).isStormyIfDisconnected(key), true); // survives a restart

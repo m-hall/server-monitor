@@ -485,12 +485,14 @@ warning, stormy is a problem. Tracking is separate from the limits, so a drive c
 
 #### When a tracked drive is unplugged
 
-A drive's Edit window also has **Stormy if disconnected**, off by default (`stormyIfDisconnected` in `config.json`, a list
-of the drives' keys; it only counts while the drive is tracked). With it on, a drive that is unplugged doesn't just vanish:
-it stays on the Disks tab, the Dashboard and the menu bar with a **disconnected** badge and what was last read from it
-(how much it had used, and when), and it counts as ⛈️ stormy until it is plugged in again, so the menu bar icon turns red
-and the iOS app can tell you. What was last read is kept in `disk-memory.json` in the data folder, so it survives a
-restart. Switching the setting off (or untracking the drive) forgets it.
+A tracked drive that is unplugged doesn't just vanish: it stays on the Disks tab, the Dashboard and the menu bar with a
+**disconnected** badge and what was last read from it (how much it had used, and when). What was last read is kept in
+`disk-memory.json` in the data folder, so it survives a restart, and is forgotten when the drive is no longer tracked.
+
+What that does to the status is up to the drive's **Stormy if disconnected** setting in its Edit window, off by default
+(`stormyIfDisconnected` in `config.json`, a list of the drives' keys; it only counts while the drive is tracked). Off, the
+drive stays in the zone it was last read in. On, it counts as ⛈️ stormy until it is plugged in again, so the menu bar icon
+turns red and the iOS app can tell you.
 
 Like everything about drives, an unplugged drive is noticed when the disk list is next read (every hour unless you changed
 the disk refresh rate), or at once when you press **Refresh** on a drive or **Refresh All**. Two drives of the same model

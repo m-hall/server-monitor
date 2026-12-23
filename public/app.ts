@@ -786,7 +786,7 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   }
   if (drive.disconnected) {
     const badge = el('span', 'badge', 'disconnected');
-    badge.title = `Not connected. What is shown is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}, and it counts as stormy until it is plugged in again.`;
+    badge.title = `Not connected. What is shown is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}, ${drive.stormyIfDisconnected ? 'and it counts as stormy until it is plugged in again.' : 'and its zone is the one it was last read in.'}`;
     title.append(' ', badge);
   }
   if (drive.tracked) {
@@ -807,7 +807,7 @@ function diskCard(drive: DiskDriveStatus, showSystem: boolean): HTMLDivElement {
   if (state.features.canEdit) head.append(iconButton('edit', 'Edit', '', () => openLimits(drive)));
   head.append(refresh);
   card.append(head);
-  if (drive.disconnected) card.append(el('div', 'sub failed', `Disconnected. This is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}; it counts as stormy until it is plugged in again.`));
+  if (drive.disconnected) card.append(el('div', 'sub failed', `Disconnected. This is what was read from it at ${new Date(drive.checkedAt).toLocaleString()}; ${drive.stormyIfDisconnected ? 'it counts as stormy until it is plugged in again.' : 'its zone is the one it was last read in.'}`));
   card.append(spaceSummary(drive));
   // The line at the card's foot: a note about the volumes on the left, and on the right a nicknamed drive's own name and,
   // last, the drive's id.

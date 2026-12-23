@@ -380,7 +380,7 @@ test('disks can be refreshed one at a time or all together', async (t) => {
   assert.equal((await get('/api/disks')).json.disks.length, 2);
 });
 
-test('a tracked drive set to be stormy when disconnected stays on the disks tab and the dashboard, as it was last read', async (t) => {
+test('a tracked drive that is unplugged stays on the disks tab and the dashboard as it was last read, and is stormy if set to be', async (t) => {
   let connected = true;
   const reader: DiskReader = {
     list: async () => ({
@@ -416,10 +416,17 @@ test('a tracked drive set to be stormy when disconnected stays on the disks tab 
   assert.deepEqual([status.health, status.headline], ['problem', '1 disk stormy']);
   assert.deepEqual([status.disks[0].disconnected, status.disks[0].usedBytes], [true, 300]);
 
-  // not remembered by this drive's settings alone: no longer tracked, no longer listed
+  // with the setting off it is still listed, in the zone it was last read in
+  await put({ tracked: true, stormyIfDisconnected: false });
+  d = (await get('/api/disks')).json.disks[0];
+  assert.deepEqual([d.disconnected, d.stormyIfDisconnected, d.zone, d.usedBytes], [true, false, 'sunny', 300]);
+  const off = (await get('/api/dashboard')).json.status;
+  assert.deepEqual([off.health, off.disks[0].disconnected, off.disks[0].zone], ['ok', true, 'sunny']);
+
+  // a drive that is no longer tracked is no longer listed, and what was read from it is forgotten
   await put({ tracked: false });
   assert.deepEqual((await get('/api/disks')).json.disks, []);
-  await put({ tracked: true, stormyIfDisconnected: false });
+  await put({ tracked: true });
   assert.deepEqual((await get('/api/disks')).json.disks, []);
 });
 

@@ -30,7 +30,7 @@ struct LimitsView: View {
                     Toggle("Stormy if disconnected", isOn: $draft.stormyIfDisconnected)
                         .disabled(!draft.tracked)
                 } footer: {
-                    Text("When this drive is tracked and gets unplugged, it stays on the Disks tab and the Dashboard with what was last read from it, and counts as stormy. Needs the drive to be Tracked.")
+                    Text("A tracked drive that gets unplugged stays on the Disks tab and the Dashboard with what was last read from it. With this on it also counts as stormy until it is plugged in again; with it off it stays in the zone it was last read in. Needs the drive to be Tracked.")
                 }
                 SymbolPickerSection(choices: Symbols.disk, selection: $draft.symbol, automaticNote: Symbols.forDisk(drive.autoSymbol).label,
                                     hint: "Shown at the start of the drive's card. Left on Automatic, it is a disc for a CD or DVD drive, a stack for a RAID set, a drive on a cable for one outside the Mac, and a hard disk for the rest. Choose another when the Mac can't tell, such as a USB stick.") {

@@ -261,7 +261,7 @@ struct DiskDriveStatus: Codable, Equatable, Identifiable, Sendable {
     var limits: DiskLimits
     var customLimits: Bool   // false: `limits` are the defaults
     var tracked: Bool        // counted in the server's status (the colour of the menu bar icon on the Mac)
-    var stormyIfDisconnected: Bool? = nil  // when tracked and unplugged, it stays listed as it was last read, and is stormy; missing from an older server
+    var stormyIfDisconnected: Bool? = nil  // when tracked and unplugged, it is stormy; missing from an older server
     var disconnected: Bool? = nil          // not connected now: this is what was read from it at `checkedAt`, and it is stormy; missing from an older server
     var nickname: String?    // missing from a server older than nicknames; use `label`
     var customNickname: Bool?   // false: `nickname` is the default
